@@ -6,6 +6,8 @@
 #
 # What it does:
 #   - Sets merge strategy: squash-only, auto-delete head branches, allow auto-merge
+#   - Sets the default workflow token to read-only
+#   - On public repos, enables secret scanning and push protection
 #   - Creates the standard label set (priority:*, NOT4AI) and the labels
 #     .github/dependabot.yml applies
 #   - For two-tier repos: sets default branch to develop, protects main + develop
@@ -74,6 +76,28 @@ gh repo edit "$OWNER_REPO" \
   --enable-rebase-merge=false \
   --enable-auto-merge \
   --delete-branch-on-merge
+
+echo "→ Setting the default workflow token to read-only ..."
+# Every workflow also declares top-level `permissions: contents: read`; this
+# is the backstop for one that forgets. Jobs that need write scopes request
+# them explicitly. Workflows may not approve pull requests.
+gh api --method PUT "repos/$OWNER_REPO/actions/permissions/workflow" \
+  -f default_workflow_permissions=read \
+  -F can_approve_pull_request_reviews=false
+
+# Secret scanning and push protection are free on public repos; private repos
+# need GitHub Advanced Security, so there this only warns.
+if [ "$(gh repo view "$OWNER_REPO" --json visibility -q .visibility)" = "PUBLIC" ]; then
+  echo "→ Enabling secret scanning and push protection ..."
+  gh api --method PATCH "repos/$OWNER_REPO" --input - >/dev/null <<'EOF'
+{"security_and_analysis": {
+  "secret_scanning": {"status": "enabled"},
+  "secret_scanning_push_protection": {"status": "enabled"}
+}}
+EOF
+else
+  echo "  ⚠ private repo: enable secret scanning by hand if the plan includes it" >&2
+fi
 
 echo "→ Creating standard labels ..."
 # Priority labels for triage; NOT4AI marks issues that are off-limits to

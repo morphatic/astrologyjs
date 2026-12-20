@@ -39,6 +39,11 @@ on:
     # offset from audit.yml's daily 05:00 run so the two never contend.
     - cron: '30 5 * * 1'
 
+# Read-only by default. Jobs that need more ask for it themselves, so a
+# compromised step in any other job cannot push, tag or release.
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true

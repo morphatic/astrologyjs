@@ -29,6 +29,11 @@ on:
     # 05:30 so the two never contend for the concurrency group.
     - cron: '0 5 * * *'
 
+# Read-only by default. Jobs that need more ask for it themselves, so a
+# compromised step in any other job cannot push, tag or release.
+permissions:
+  contents: read
+
 jobs:
   audit:
     name: audit
