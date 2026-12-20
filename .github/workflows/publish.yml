@@ -54,6 +54,11 @@ on:
   # forward and re-run this rather than publishing from a laptop.
   workflow_dispatch:
 
+# Read-only by default. Jobs that need more ask for it themselves, so a
+# compromised step in any other job cannot push, tag or release.
+permissions:
+  contents: read
+
 # Never let two releases race. Not cancel-in-progress: interrupting a run
 # mid-`npm publish` is exactly when partial state would be worst.
 concurrency:

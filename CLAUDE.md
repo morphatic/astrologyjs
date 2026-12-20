@@ -222,6 +222,11 @@ Two consequences worth knowing before you fight them:
 - Merge commits are no longer possible, so a PR title's `feat!` now always reaches `main`. The
   failure that produced 1.4.0 cannot recur through that route.
 
+Since 2026-12-20 (#41) the script also sets the default workflow token to read-only and turns on
+secret scanning with push protection, and both are live. Every workflow declares top-level
+`permissions: contents: read`; a job that needs more (release-please, npm OIDC, Dependabot
+auto-merge) asks for it at job level. Keep that shape when adding a workflow.
+
 ### Which Dependabot PRs merge themselves
 
 Only **patch-only** updates. That is Morgan's policy: patch bumps may auto-merge once
@@ -239,6 +244,11 @@ The `audit` job is part of the required check, and advisories arrive on calendar
 high-severity advisory in any dev dependency turns the daily scheduled audit on `main` red **and**
 blocks every PR, Dependabot's included, until the lockfile is refreshed. When a Dependabot PR is
 stuck, check the scheduled `audit` runs first.
+
+Refreshing the lockfile means `pnpm update --depth Infinity`; a bare `pnpm update` moves only
+direct dependencies. `vite` is a direct devDependency for the same reason: it is a peer of
+`vitest`, and pnpm will not move a peer-resolved package in the lockfile, so a vite advisory
+otherwise stays put through every update and override.
 
 ### The `legacy/1.x` branch, and the second `publish.yml`
 
