@@ -12,10 +12,13 @@
 #   - Creates the standard label set from .github/labels.json
 #   - Supply chain (standards v1, morphatic/new-project-scaffold#9):
 #       - Actions must be pinned to full commit SHAs (sha_pinning_required),
-#         but only once every workflow here already is; otherwise skipped
-#       - Default GITHUB_TOKEN is read-only (the "Actions can create and
-#         approve PRs" setting is left alone: release-please needs it when it
-#         runs on the default token)
+#         but only once every workflow is, on this checkout and on every
+#         remote branch (the setting is repo-wide); otherwise skipped
+#       - Default GITHUB_TOKEN is read-only. "Allow GitHub Actions to create
+#         and approve pull requests" is switched ON when release-please is set
+#         up and runs on the default token (no RELEASE_PLEASE_TOKEN secret),
+#         because it can't open its release PR without it; otherwise the
+#         setting is left as it is
 #       - A ruleset stops release tags (v*, *-v*) being deleted or moved
 #       - A `release` environment (publishing) and, for two-tier apps, a
 #         `production` environment (deploys), each requiring your approval
@@ -163,25 +166,75 @@ echo "→ Supply chain: Actions settings ..."
 # Enforcing SHA pins fails every workflow that still uses a tag (`@v4`), so
 # only switch it on once every `uses:` in this repo is a 40-char SHA (or a
 # local ./ action). Pin first: python3 ~/dev/new-project-scaffold/tools/pin_actions.py .github/workflows/*.yml
+#
+# The setting is repo-wide: a long-lived branch with its own workflows (a
+# frozen legacy/1.x with a tag-pinned publish.yml) would stop running too, so
+# remote branches are scanned as well as this checkout. Branches with an open
+# PR (Dependabot's included) are skipped: their PR runs use the workflows of
+# the merge with the base branch, which are pinned once the base is.
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-unpinned=$(grep -hE '^[[:space:]]*(-[[:space:]]+)?uses:' "$REPO_ROOT"/.github/workflows/*.y*ml 2>/dev/null \
-  | { grep -vE 'uses:[[:space:]]*(\./|docker://|[^@[:space:]]+@[0-9a-f]{40}([[:space:]]|$))' || true; } | wc -l | tr -d ' ')
-if [[ "$unpinned" == "0" ]]; then
-  try "require actions pinned to full commit SHAs" \
+# git runs from inside the repo, not with `-C <path>`: MSYS_NO_PATHCONV (set
+# above) stops Git Bash converting a /c/... path for the native git.exe.
+repo_git() { (cd "$REPO_ROOT" && git "$@"); }
+count_unpinned() {
+  { grep -hE '^[[:space:]]*(-[[:space:]]+)?uses:' || true; } \
+    | { grep -vE 'uses:[[:space:]]*(\./|docker://|[^@[:space:]]+@[0-9a-f]{40}([[:space:]]|$))' || true; } \
+    | wc -l | tr -d ' '
+}
+unpinned=$(cat "$REPO_ROOT"/.github/workflows/*.y*ml 2>/dev/null | count_unpinned)
+other_unpinned=()
+if repo_git fetch --quiet --prune origin 2>/dev/null; then
+  current=$(repo_git branch --show-current 2>/dev/null || true)
+  pr_heads=$(gh pr list --repo "$OWNER_REPO" --state open --limit 500 --json headRefName --jq '.[].headRefName' 2>/dev/null | tr -d '\r' || true)
+  while IFS= read -r ref; do
+    [[ -z "$ref" || "$ref" == "origin/HEAD" || "$ref" == "origin" || "$ref" == "origin/$current" ]] && continue
+    grep -qxF "${ref#origin/}" <<<"$pr_heads" && continue
+    n=$(repo_git ls-tree --name-only "$ref" .github/workflows/ 2>/dev/null \
+      | grep -E '\.ya?ml$' | while IFS= read -r f; do repo_git show "$ref:$f"; done | count_unpinned)
+    [[ "$n" != "0" ]] && other_unpinned+=("${ref#origin/} ($n)")
+  done < <(repo_git for-each-ref --format='%(refname:short)' refs/remotes/origin | tr -d '\r')
+else
+  echo "  ⚠ couldn't fetch origin, so other branches' workflows weren't checked for unpinned actions." >&2
+fi
+if [[ "$unpinned" == "0" && ${#other_unpinned[@]} -eq 0 ]]; then
+  try "require actions pinned to full commit SHAs (all branches)" \
     gh api --method PUT "repos/$OWNER_REPO/actions/permissions" \
       -F enabled=true -f allowed_actions=all -F sha_pinning_required=true
 else
-  echo "  ⚠ SHA-pinning enforcement skipped: $unpinned \`uses:\` reference(s) in .github/workflows"
-  echo "     are not pinned to a commit SHA, and enforcing now would fail those workflows."
-  echo "     Pin them (tools/pin_actions.py in new-project-scaffold), push, then re-run this script."
+  echo "  ⚠ SHA-pinning enforcement skipped: it applies to every branch, and enforcing now"
+  echo "     would stop workflows that use an unpinned \`uses:\` reference:"
+  [[ "$unpinned" != "0" ]] && echo "       - this checkout: $unpinned"
+  for b in "${other_unpinned[@]}"; do echo "       - branch $b"; done
+  echo "     Pin them on each branch (tools/pin_actions.py in new-project-scaffold), push,"
+  echo "     then re-run this script. A branch nobody needs can be deleted instead."
 fi
-# Only the default token's scope changes. can_approve_pull_request_reviews is
-# deliberately not touched: it is the "Allow GitHub Actions to create and
-# approve pull requests" setting, which release-please needs whenever it runs
-# on the default token instead of RELEASE_PLEASE_TOKEN.
-try "default GITHUB_TOKEN read-only" \
-  gh api --method PUT "repos/$OWNER_REPO/actions/permissions/workflow" \
-    -f default_workflow_permissions=read
+# The default token becomes read-only. can_approve_pull_request_reviews is the
+# "Allow GitHub Actions to create and approve pull requests" setting:
+# release-please can't open its release PR on the default token without it.
+# Scripts before standards v1 turned it off, so it is switched on here when
+# release-please is configured and has no RELEASE_PLEASE_TOKEN secret. In every
+# other case the current value is sent back unchanged.
+can_approve=$(gh api "repos/$OWNER_REPO/actions/permissions/workflow" \
+  --jq '.can_approve_pull_request_reviews' 2>/dev/null | tr -d '\r' || true)
+if [[ -f "$REPO_ROOT/.github/release-please-config.json" ]]; then
+  if ! secrets=$(gh secret list --repo "$OWNER_REPO" --json name --jq '.[].name' 2>/dev/null); then
+    echo "  ⚠ couldn't list repo secrets, so the release-please PR setting was left as it is ($can_approve)." >&2
+  elif grep -qx RELEASE_PLEASE_TOKEN <<<"$(tr -d '\r' <<<"$secrets")"; then
+    echo "  - release-please uses RELEASE_PLEASE_TOKEN; Actions PR setting left as it is ($can_approve)."
+  else
+    [[ "$can_approve" != "true" ]] && echo "  - release-please runs on the default token: allowing Actions to create pull requests."
+    can_approve=true
+  fi
+fi
+if [[ "$can_approve" == "true" || "$can_approve" == "false" ]]; then
+  try "default GITHUB_TOKEN read-only (Actions may create PRs: $can_approve)" \
+    gh api --method PUT "repos/$OWNER_REPO/actions/permissions/workflow" \
+      -f default_workflow_permissions=read -F can_approve_pull_request_reviews="$can_approve"
+else
+  try "default GITHUB_TOKEN read-only" \
+    gh api --method PUT "repos/$OWNER_REPO/actions/permissions/workflow" \
+      -f default_workflow_permissions=read
+fi
 
 echo "→ Supply chain: protect release tags ..."
 TAG_RULESET='{

@@ -1,10 +1,10 @@
 # AGENTS.md — Morgan's ecosystem working contract
 
-<!-- standards: v1.0.0 — synced from morphatic/new-project-scaffold templates/AGENTS.md. Do not edit here: change the template and sync, or record a project-specific exception in plinth/deviations.md. -->
+<!-- standards: v2.0.0 — synced from morphatic/new-project-scaffold templates/AGENTS.md. Everything above the project-section marker at the end is shared: don't edit it here; change the template and sync, or record a project-specific exception in plinth/deviations.md. Below the marker is this project's own. -->
 
-This is the shared contract for every agent (Claude Code, Codex, any other) working in Morgan's repos. It is identical in every repo. Project specifics — what this repo is, its branching model, its current state — live in `CLAUDE.md`, and any deliberate exception to this contract lives in `plinth/deviations.md`. Where `plinth/deviations.md` and this file disagree, the deviation wins for this repo.
+This file is what every agent (Claude Code, Codex, any other) loads in every session in Morgan's repos. It has two parts. The shared contract, everything above the project-section marker at the end, is identical in every repo. Below the marker, **This project** holds what is specific to this repo: what it is, its branching model, its test command and coverage floor, decisions already made. `CLAUDE.md` contains only `@AGENTS.md`, so Claude Code and every other agent see the same facts. Any deliberate exception to the shared contract lives in `plinth/deviations.md`; where it and this file disagree, the deviation wins for this repo.
 
-Some steps name Claude Code features (`/handoff`, `/code-review`, `/security-review`, plan mode, Open Brain). Other agents do the equivalent by hand: write the handoff note, ask for a review in a fresh session, and so on. The rules themselves apply to every agent.
+Some steps name Claude Code features (`/handoff`, `/code-review`, `/security-review`, plan mode, Open Brain). Other agents do the equivalent by hand: write the next session's opening prompt, ask for a review in a fresh session, and so on. The rules themselves apply to every agent.
 
 Source of truth: [morphatic/new-project-scaffold#9](https://github.com/morphatic/new-project-scaffold/issues/9) (decision record, 2026-12-20).
 
@@ -30,7 +30,7 @@ Source of truth: [morphatic/new-project-scaffold#9](https://github.com/morphatic
 
 - **Open PRs freely. Never merge, release, tag, publish or deploy without Morgan's explicit approval for that specific PR or action** — including in auto mode, `/loop` and unattended runs. "Merge approved when CI is green" is approval, provided CI really is green. A "release chain" approval covers the merge, the release PR and the tag together.
 - **Unattended runs may work, push branches and open PRs. Nothing more.**
-- The one standing exception: green Dependabot patch/minor PRs auto-merge (`.github/workflows/dependabot-auto-merge.yml`).
+- The one standing exception: green Dependabot patch/minor PRs auto-merge (`.github/workflows/dependabot-auto-merge.yml`). It covers Dependabot's own changes only: pushing a fix onto a Dependabot branch turns auto-merge off, and the fixed PR needs Morgan's approval like any other.
 - **Routine post-merge cleanup needs no permission:** switch back to the base branch, prune merged branches, confirm the fixed issues are closed.
 - **Release cadence is a judgment call — recommend one.** Pre-1.0, batch breaking changes but don't hoard them.
 - **Keep changelogs accurate before release.** Fix `CHANGELOG.md` on the release branch; never present a release PR you know is incomplete. Never edit a release PR body into a shape release-please can't parse.
@@ -47,7 +47,7 @@ Source of truth: [morphatic/new-project-scaffold#9](https://github.com/morphatic
 
 ## Git
 
-- **Branching by project type:** libraries and packages are trunk-only on `main`; deployed apps use `main` + `develop`. This repo's model is in `CLAUDE.md`.
+- **Branching by project type:** libraries and packages are trunk-only on `main`; deployed apps use `main` + `develop`. This repo's model is in **This project** below.
 - **Never commit or push to `main` or `develop`.** Use `feat/`, `fix/`, `chore/`, `docs/`, `refactor/`, `test/`, `perf/`, `ci/`, `build/` branches. lefthook blocks both locally; branch protection blocks them on GitHub.
 - **Squash merges only**, everywhere, including `develop` → `main` promotion PRs. The squash title and body are what release-please reads: give them real care.
 - **Conventional Commits**, enforced by the commit-msg hook. Pick the semver marker (including `!`) yourself and state why in one line. Make small commits at each green TDD step.
@@ -55,9 +55,9 @@ Source of truth: [morphatic/new-project-scaffold#9](https://github.com/morphatic
 - **CI costs money:**
   - Run every check locally first (tests, lint, format, spell, DoD verification), so CI only confirms what is already known.
   - Push a PR only when all of its intended work is done; batch small follow-ups into the next PR. Push rarely, and when you do push, watch CI (`gh pr checks --watch <num>`).
-  - **Docs-only commits (Markdown or `plinth/` only) stay local until code joins them.** No push, no PR.
+  - **Docs-only commits (Markdown only) stay local until code joins them.** No push, no PR. A change to a non-Markdown file under `plinth/` (such as `plinth/coverage-floor`) is pushed like code.
 - **Issues:** agents may file and label issues (type, priority, blocked-by, cross-repo links). An issue is closed only by a merged PR or with Morgan's OK — that includes splitting it into superseding issues.
-- **Status notes are part of the work.** Keeping this repo's "current state" (in `CLAUDE.md` or `plinth/`) current is a standard closing step of every task (`/handoff`), not an afterthought.
+- **No session state in the repo.** Keep the issues and the **This project** section of this file current: open questions go to GitHub issues, lasting facts and decisions below the project-section marker. What's in flight and what's next travels only in the next thread's opening prompt (`/handoff`). It is never written into `CLAUDE.md`, this file or `plinth/`.
 
 ## Dependencies and supply chain
 
@@ -112,10 +112,108 @@ Each new test's PR states **"protects X; would fail if Y"**.
 ## Agents, models and context
 
 - **Model routing:** main threads run Opus at medium effort, higher for hard bugs and migrations. User-level agents: `scout` (Haiku; research, lookups), `implementer` (Sonnet; well-scoped edits in a worktree), `reviewer` (Opus high; read-only), `deep` (Fable; ambiguous or multi-hour work).
-- **At each task boundary, run `/handoff`:** a current handoff note in the status file, an Open Brain sweep, then a fresh thread. Compaction is the fallback; use a 1M context window only for long autonomous runs.
+- **At each task boundary, run `/handoff`:** route what's lasting (issues, the project section), sweep Open Brain, then launch a fresh thread whose opening prompt carries the session state. Compaction is the fallback; use a 1M context window only for long autonomous runs.
 - **Parallel work:** one git worktree per extra thread in the same repo.
 
 ## Tooling
 
 - **Use the repo's checks, not your memory of them.** If lefthook prints `Can't find lefthook in PATH`, the hooks did not run — fix the environment (`LEFTHOOK_BIN`) rather than proceeding.
 - Look up current versions at the time you need them; never trust remembered version numbers.
+
+<!-- standards:project-section — everything below this line is this project's own. /standards-sync replaces only the part above it. -->
+
+## This project
+
+**astrologyjs** is an astrological charting library for JavaScript/TypeScript, backed by the
+Morphemeris ephemeris API.
+
+This is a **revival**. `astrologyjs@1.3.1` was published in 2016, has 154 GitHub stars and 45
+forks, and broke when its ephemeris backend (`http://www.morphemeris.com/ephemeris.php`) went away.
+2.x is a rebuild on the Morphemeris API. 1.x users get a tombstone (`1.3.2`, see Git below).
+
+- **There are real users on the other side of this.** Error messages, README copy, and issue replies
+  matter as much as the code. The register is plain and unspun: this was a part-time project that
+  outran its author's bandwidth, the backend went away, and there is a real service behind it now.
+  Do not oversell, and do not apologize at length.
+- **The project is low priority.** Keep maintenance work proportionate.
+
+The binding spec is `plinth/specs/astrologyjs.nlspec.md`. Start with
+`plinth/specs/astrologyjs.nlspec.index.md`, load the contract for implementation work, and pull the
+rationale (`.nlspec.rationale.md`) only at a judgment call.
+
+### Git
+
+- Branching model: trunk-based. `main` is the only long-lived branch (`master` was renamed on
+  2026-08-09), plus the frozen `legacy/1.x` (below).
+- Open PRs against: `main`.
+- **A breaking change needs `!` in the squash title** (or a `BREAKING-CHANGE:` footer). 2.0.0 nearly
+  shipped as 1.4.0 when a merge commit dropped the PR title's `!`; squash-only merging now prevents
+  that.
+- **Releases:** release-please and the npm publish run in **one** workflow,
+  `.github/workflows/publish.yml`, with npm trusted publishing (OIDC, no token). Merging the release
+  PR tags and publishes. Never publish from a laptop, never hand-edit versions or `CHANGELOG.md`.
+- **Read the proposed version on the release PR before merging it.** To force a version, land a
+  commit whose body has `Release-As: x.y.z`.
+- **Release PR CI waits at "Approve workflows to run". That is deliberate; do not engineer it away.**
+  The publish job also runs in the `release` environment, which requires Morgan's approval. The npm
+  trusted publisher names that environment.
+- **If a release wedges** (green run, no tag): `separate-pull-requests` must stay `true`; CI
+  validates it, and the release job fails if a manifest version is untagged. Recovery steps are in
+  the runbook.
+- **`legacy/1.x`** is a frozen branch carrying the `1.3.2` tombstone, published with
+  `--tag legacy`. It has its **own** `.github/workflows/publish.yml`. Check which branch you are on
+  before editing "the publish workflow". Switching branches needs `pnpm install`.
+
+The detail behind every line above — trusted-publisher setup, the wedge forensics (2.0.0, 2.0.1),
+the approval ritual, the legacy publish — is in
+[`plinth/runbooks/release-and-publish.md`](plinth/runbooks/release-and-publish.md).
+
+### Testing
+
+- Test suite command: `pnpm test` (vitest unit suites, then the cucumber-js BDD scenarios).
+  `pnpm test:coverage` runs the unit suites with the coverage floor.
+- Coverage floor: statements 97, branches 92, functions 98, lines 98 (`vitest.config.ts`), enforced
+  in CI. Only ever raise them.
+- **Live-API tests are environment-gated** (`describe.runIf(MORPHEMERIS_API_KEY)`). They no-op
+  without a key locally and in PR CI; `live.yml` fails outright if the secret is missing, so the
+  weekly run can never be a green no-op.
+- **Gherkin:** `features/` holds BDD scenarios for consumer-visible behavior, run with
+  cucumber-js on Node 22+. The standard says libraries have no Gherkin; see `plinth/deviations.md`.
+- The 2016 jasmine specs (`src/*.spec.ts`) are gone: removed when the TypeScript toolchain was
+  bootstrapped (`aec71d3`). They were never wired to a runner; the vitest suites in
+  `src/**/*.test.ts` and `test/` replace them. Recover them from git history if needed.
+
+### Decisions and working notes
+
+- **ESM-only.** 2.x ships no CJS build. Node 20.19+/22.12+ support `require(esm)`, and dropping CJS
+  avoids the dual-package hazard on a class-based domain model. CI tests Node 20, 22 and 24, because
+  `engines` declares a floor of 20.19.
+- **Callers supply their own Morphemeris API key.** No shipped shared key, no free proxy: both
+  recreate the failure being fixed. See spec §4 and §11.
+- **Local computation stays local.** Morphemeris provides ephemeris and houses; aspects, synastry,
+  and composites are derived in-library. See spec §1.2 and §1.4.
+- **Toolchain:** pnpm (pinned by `packageManager`), tsup, vitest, TypeScript, matching
+  `@morphemeris/mcp`. The 2016 gulp/rollup/jasmine stack is gone.
+- **`plinth/`** holds all agent-facing context: specs, runbooks, research, and planning.
+  Slash commands `/spec-quick`, `/spec-interview` and `/spec-audit` are for NLSpec work.
+- `plinth/private/` is untracked and gitignored: planning, positioning and strategy notes that do not
+  belong in a public repository. Present only in Morgan's working tree. Anything commercially or
+  legally sensitive goes there, not in `plinth/specs/`.
+
+### Dependencies and external services
+
+- `~/dev/morphemeris/` is the API this library consumes. Its NLSpec is the authority on endpoint
+  shapes, auth, error codes and rate limits, and wins wherever this repo restates it.
+- **`temporal-polyfill` is the oracle for `src/time/resolve.differential.test.ts`.** From 1.0.9 it
+  agrees with the platform's time-zone data on four historical transitions (Oslo 1947, Santiago
+  1946, Cairo 2010 and 2014) that 1.0.5 disagreed on; they are now in the "documented hard cases".
+  If a Dependabot bump fails that test, the oracle and the platform's tzdb have drifted apart: read
+  the diff before touching library code. Keep the test's `sameZoneData` guard even though the
+  oracle currently agrees: tzdb versions will drift apart again, and the guard declines to compare
+  only where the two disagree about the offset itself.
+- Refreshing the lockfile means `pnpm update --depth Infinity`. `vite` is a direct devDependency
+  because pnpm will not move a peer-resolved package otherwise.
+- **Never commit a Morphemeris API key.** Locally it is in the gitignored `.env.local`. In CI it is
+  the `MORPHEMERIS_API_KEY` secret, read only by the weekly `.github/workflows/live.yml`, never on
+  pull requests. A red `Live API` run usually means Morphemeris changed: diff the server's response
+  before touching code.

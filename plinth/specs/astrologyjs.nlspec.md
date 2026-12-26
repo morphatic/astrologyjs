@@ -1053,7 +1053,8 @@ The README must describe Morphemeris's maturity accurately and must not overstat
 - [x] `2.0.0` published to npm via release-please — published 2026-08-15 with SLSA provenance, and
       verified by installing from the registry into a clean project and casting a chart. The release
       PR proposed 1.4.0 first, because PR #9's `feat!` title was discarded by a merge commit; a
-      `Release-As: 2.0.0` footer corrected it. See "Getting the version right" in `CLAUDE.md`.
+      `Release-As: 2.0.0` footer corrected it. See "Getting the version right" in
+      `plinth/runbooks/release-and-publish.md`.
 - [x] `1.3.2` published, whose error states both that the backend is gone and that 1.x results were
       unreliable — published 2026-08-15 from the `legacy/1.x` branch under the `legacy` dist-tag, so
       `latest` still resolves to 2.x while `^1.3.1` resolves to the notice. Verified by installing

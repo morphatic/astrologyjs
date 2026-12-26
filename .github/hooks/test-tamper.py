@@ -12,8 +12,15 @@ commit explains them:
   2. a test function DELETED (net fewer test definitions in a test file);
   3. a tolerance CHANGED: a line that mentions a tolerance (epsilon, tol,
      orb, delta, precision, toBeCloseTo, assert_relative_eq, ...) whose
-     numeric value was edited;
-  4. a fixture or snapshot EDITED or DELETED (adding new ones is fine).
+     numeric value was edited, or a test's band / ceiling / bound raised
+     (smaller is stricter: tightening is fine);
+  4. a floor LOWERED: a test's FLOOR_* / MIN_* / lower bound (how many rows
+     must execute), an assertion threshold (`assert!(n >= FLOOR_X)` turned
+     into `>= 0`), or a coverage floor (plinth/coverage-floor,
+     --fail-under, --cov-fail-under, fail_under, vitest/jest thresholds)
+     (larger is stricter: raising is fine);
+  5. a fixture or snapshot EDITED or DELETED (adding new ones is fine),
+     binary fixtures included.
 
 Allowed without explanation: environment-gated tests that run when a key is
 present (`it.runIf(...)`, `describe.runIf(...)`, `skipIf` / `skipif` whose
@@ -36,7 +43,7 @@ Usage:
                         the range explains it)
 
 This replaces the Claude-only `tdd-guard` hook with a git-level check that
-binds every agent and human, and extends it to cases 2-4.
+binds every agent and human, and extends it to cases 2-5.
 """
 # cspell:ignore xtest ulps rtol allclose adoc morphatic pytestmark vitest vite addopts norecursedirs testpaths bautotests ARCSEC
 from __future__ import annotations
@@ -53,16 +60,22 @@ TEST_PATH = re.compile(
     r"|(^|/)test_[^/]+\.py$|_test\.(py|go|rs)$|_spec\.rb$"
     r"|\.(test|spec)\.[cm]?[jt]sx?$|\.feature$"
 )
-# A fixture is test DATA under a fixture-ish directory (README files and
-# generator sources living alongside it are not), or any snapshot file.
+# A fixture is test DATA under a fixture-ish directory, or any snapshot file.
+# Everything in such a directory counts, binary data included (swephrs's .se1
+# ephemeris files), except the README files and generator sources that live
+# alongside the data.
 FIXTURE_DIR = re.compile(r"(^|/)(fixtures?|testdata|test-data|__snapshots__|snapshots|golden)/|(^|/)tests?/data/")
-FIXTURE_EXT = re.compile(r"\.(json|jsonl|ndjson|csv|tsv|ya?ml|toml|txt|dat|bin|xml|html|svg|png|snap|golden|out|expected)$", re.I)
+NOT_FIXTURE = re.compile(
+    r"\.(md|markdown|rst|adoc|py|rs|[cm]?[jt]sx?|go|rb|java|kt|kts|scala|groovy|sh|bash|ps1|c|h|cc|cpp|hpp)$"
+    r"|(^|/)(README|LICENSE|NOTICE)[^/]*$|(^|/)\.gitattributes$|(^|/)\.gitignore$",
+    re.I,
+)
 
 
 class _Fixture:
     @staticmethod
     def search(path: str) -> bool:
-        return bool(path.endswith(".snap") or (FIXTURE_DIR.search(path) and FIXTURE_EXT.search(path)))
+        return bool(path.endswith(".snap") or (FIXTURE_DIR.search(path) and not NOT_FIXTURE.search(path)))
 
 
 FIXTURE_PATH = _Fixture()
@@ -138,6 +151,27 @@ TOLERANCE_CONST_UPPER = re.compile(r"\b[A-Z0-9_]*(TOL|TOLERANCE|EPS|EPSILON|ULPS
 NUMBER = re.compile(r"(?<![\w.])[-+]?(?:\d[\d_]*\.?[\d_]*|\.\d[\d_]*)(?:e[-+]?\d+)?(?:_?[fiu](?:32|64))?(?![\w.])", re.I)
 COMMENT_PREFIXES = ("//", "#", "*", "/*", "--", "<!--")
 TOLERANCE_NAME = re.compile(r"(?i)tol|tolerance|eps|epsilon|ulps?|precision|delta|max_?err|places|atol|rtol")
+# Test bounds where SMALLER is stricter, like a tolerance: *_BAND, *_CEILING,
+# UPPER_BOUND. Test vocabulary only: in source, a band is domain data (a
+# chart's ring band in armilla).
+UPPER_NAME = re.compile(r"(?i)band|ceiling|upper_?bound|max_?bound|(?<!lower_)(?<!min_)(?<!lower)(?<!min)bound")
+# Test bounds where LARGER is stricter: FLOOR_* (how many parity rows must
+# execute), MIN_ROWS / minRows, LOWER_BOUND. Lowering one is the weakening.
+FLOOR_NAME = re.compile(r"(?i)floor|lower_?bound|min_?bound|^min_|_min$|^min(?=[A-Z])")
+# Coverage floors, checked in every file (CI workflows, Cargo/pyproject
+# config, vitest/jest config, plinth/coverage-floor).
+COVERAGE_FLOOR = re.compile(
+    r"(?i)(?:--)?(?:cov-)?fail[-_]under(?:[-_](?:lines|branches|functions|regions))?\b\s*[= ]\s*['\"]?\d"
+    r"|\bcoverageThreshold\b"
+)
+COVERAGE_CONFIG = re.compile(r"(^|/)(vitest|vite|jest)\.config\.[cm]?[jt]s$")
+THRESHOLD_KEY = re.compile(r"\b(statements|branches|functions|lines|perFile)\s*:\s*\d")
+COVERAGE_FLOOR_FILE = re.compile(r"(^|/)coverage-floor$")
+# Assertion thresholds in tests. The operator says which way is looser.
+ASSERT_LINE = re.compile(r"\bassert|\bexpect\s*\(|\bdebug_assert")
+_OPERAND = r"(-?(?:\d[\d_]*\.?[\d_]*|\.\d[\d_]*)(?:e[-+]?\d+)?(?:_?[fiu](?:32|64))?(?![\w.])|[A-Za-z_][\w.]*)"
+CMP = re.compile(r"([\w.()\[\]]+)\s*(>=|<=|>|<)\s*" + _OPERAND)
+JS_CMP = re.compile(r"\.(toBeGreaterThanOrEqual|toBeGreaterThan|toBeLessThanOrEqual|toBeLessThan)\s*\(\s*" + _OPERAND + r"\s*\)")
 ASSIGNED_NAME = re.compile(r"^\s*(?:(?:pub(?:\([^)]*\))?|const|let|static|var|mut|export|final|private|readonly)\s+)*([A-Za-z_][A-Za-z0-9_]*)\s*(?::\s*[^=]+?)?=(?!=)")
 
 
@@ -219,43 +253,97 @@ def name_status_entries(name_status: str) -> list[tuple[str, int, str, str]]:
     return out
 
 
-def tolerance_changes(path: str, hunks: list[tuple[list[str], list[str]]], is_test: bool) -> list[str]:
-    """Pair tolerance lines by the name they assign (so an inserted comment
+def guarded_kind(path: str, line: str, in_test_path: bool) -> str | None:
+    """'tol' (smaller is stricter), 'floor' (larger is stricter) or None."""
+    stripped = line.lstrip()
+    if stripped.startswith(COMMENT_PREFIXES):
+        return None
+    if COVERAGE_FLOOR_FILE.search(path) and NUMBER.search(line):
+        return "floor"
+    if COVERAGE_FLOOR.search(line) or (COVERAGE_CONFIG.search(path) and THRESHOLD_KEY.search(line)):
+        return "floor"
+    const_rx = TOLERANCE_CONST if in_test_path else TOLERANCE_CONST_UPPER
+    m = ASSIGNED_NAME.search(line)
+    if m:
+        # An assignment counts when the NAME is guarded (MAX_TOL, FLOOR_X,
+        # SWEEP_CEILING) — not when one merely appears among the inputs
+        # (`const dec = declination(lon, lat, eps)`).
+        name = m.group(1)
+        if re.search(r"(?i)fail_?under", name):
+            return "floor"
+        if (const_rx.search(line) or in_test_path) and TOLERANCE_NAME.search(name):
+            return "tol"
+        if in_test_path and FLOOR_NAME.search(name):
+            return "floor"
+        if in_test_path and UPPER_NAME.search(name):
+            return "tol"
+        return None
+    return "tol" if in_test_path and TOLERANCE_WORD.search(line) else None
+
+
+def guarded_changes(path: str, hunks: list[tuple[list[str], list[str]]], in_test_path: bool) -> list[str]:
+    """Pair guarded lines by the name they assign (so an inserted comment
     can't shift the pairing), else by position within the hunk."""
-    const_rx = TOLERANCE_CONST if is_test else TOLERANCE_CONST_UPPER
+    out = []
+    for removed, added in hunks:
+        r_g = [(l, k) for l in removed if (k := guarded_kind(path, l, in_test_path))]
+        a_g = [(l, k) for l in added if (k := guarded_kind(path, l, in_test_path))]
+        if not r_g or not a_g:
+            continue
+        by_name_r = {m.group(1): (l, k) for l, k in r_g if (m := ASSIGNED_NAME.search(l))}
+        by_name_a = {m.group(1): (l, k) for l, k in a_g if (m := ASSIGNED_NAME.search(l))}
+        pairs = [(by_name_r[n], by_name_a[n]) for n in by_name_r if n in by_name_a]
+        unnamed_r = [x for x in r_g if not ASSIGNED_NAME.search(x[0])]
+        unnamed_a = [x for x in a_g if not ASSIGNED_NAME.search(x[0])]
+        pairs += list(zip(unnamed_r, unnamed_a))
+        for (old, kind), (new, _) in pairs:
+            a, b = NUMBER.findall(code_part(old)), NUMBER.findall(code_part(new))
+            if a == b or stricter(a, b, kind):
+                continue
+            what = "floor lowered or changed" if kind == "floor" else "tolerance loosened or changed"
+            out.append(f"{path}: {what}: {old.strip()[:60]!r} -> {new.strip()[:60]!r}")
+    return out
+
+
+def assertion_changes(path: str, hunks: list[tuple[list[str], list[str]]]) -> list[str]:
+    """An assertion's threshold loosened: `>= FLOOR_X` -> `>= 0`,
+    `>= 100` -> `>= 10`, `< 1e-9` -> `< 1e-3`, toBeGreaterThan(5) -> (1)."""
     out = []
 
-    def is_tol(line: str) -> bool:
-        stripped = line.lstrip()
-        if stripped.startswith(COMMENT_PREFIXES):
-            return False
-        m = ASSIGNED_NAME.search(line)
-        if m:
-            # An assignment counts when the NAME is a tolerance (MAX_TOL,
-            # tolerance, eps) — not when a tolerance merely appears among
-            # the inputs (`const dec = declination(lon, lat, eps)`).
-            name = m.group(1)
-            return bool(const_rx.search(line) and (TOLERANCE_NAME.search(name)))  \
-                or bool(is_test and TOLERANCE_NAME.search(name))
-        return bool(is_test and TOLERANCE_WORD.search(line))
+    def parts(line: str) -> tuple[str, str, str] | None:
+        if line.lstrip().startswith(COMMENT_PREFIXES) or not ASSERT_LINE.search(line):
+            return None
+        if m := JS_CMP.search(line):
+            op = ">=" if "Greater" in m.group(1) else "<="
+            return (line[: m.start()].strip(), op, m.group(2))
+        if m := CMP.search(line):
+            if m.group(2) in ("<", ">") and "<" in line and ">" in line:
+                return None  # generics, not a comparison
+            return (m.group(1), ">=" if ">" in m.group(2) else "<=", m.group(3))
+        return None
 
     for removed, added in hunks:
-        r_tol = [l for l in removed if is_tol(l)]
-        a_tol = [l for l in added if is_tol(l)]
-        if not r_tol or not a_tol:
-            continue
-        by_name_r = {m.group(1): l for l in r_tol if (m := ASSIGNED_NAME.search(l))}
-        by_name_a = {m.group(1): l for l in a_tol if (m := ASSIGNED_NAME.search(l))}
-        pairs = [(by_name_r[n], by_name_a[n]) for n in by_name_r if n in by_name_a]
-        unnamed_r = [l for l in r_tol if not ASSIGNED_NAME.search(l)]
-        unnamed_a = [l for l in a_tol if not ASSIGNED_NAME.search(l)]
-        pairs += list(zip(unnamed_r, unnamed_a))
-        for old, new in pairs:
-            a, b = NUMBER.findall(old), NUMBER.findall(new)
-            if a == b or tightened(a, b):
+        r_p = [(l, p) for l in removed if (p := parts(l))]
+        a_p = [(l, p) for l in added if (p := parts(l))]
+        for (old, (lhs, op, rhs)), (new, (lhs2, op2, rhs2)) in zip(r_p, a_p):
+            if lhs != lhs2 or op != op2 or rhs == rhs2:
                 continue
-            out.append(f"{path}: tolerance loosened or changed: {old.strip()[:60]!r} -> {new.strip()[:60]!r}")
+            x, y = to_float(rhs), to_float(rhs2)
+            if y is None:
+                continue  # new bound is a name: can't tell, and refactors do this
+            looser = x is None or (y < x if op == ">=" else y > x)
+            if looser:
+                out.append(f"{path}: assertion threshold loosened: {old.strip()[:60]!r} -> {new.strip()[:60]!r}")
     return out
+
+
+TRAILING_COMMENT = re.compile(r"\s+(?://|#(?!\[)).*$")
+
+
+def code_part(line: str) -> str:
+    """The line without a trailing comment, whose numbers
+    (`// 5 dates x 5 lats x 23 systems`) are not the value."""
+    return TRAILING_COMMENT.sub("", line)
 
 
 def to_float(lit: str) -> float | None:
@@ -265,14 +353,17 @@ def to_float(lit: str) -> float | None:
         return None
 
 
-def tightened(old: list[str], new: list[str]) -> bool:
-    """Every number got smaller or stayed the same: a stricter tolerance is fine.
-    Anything not comparable number-for-number counts as a change."""
+def stricter(old: list[str], new: list[str], kind: str) -> bool:
+    """Every number moved in the strict direction or stayed: a smaller
+    tolerance, a larger floor. Anything not comparable number-for-number
+    counts as a change."""
     if len(old) != len(new) or not old:
         return False
     pairs = [(to_float(x), to_float(y)) for x, y in zip(old, new)]
     if any(x is None or y is None for x, y in pairs):
         return False
+    if kind == "floor":
+        return all(y >= x for x, y in pairs)
     return all(abs(y) <= abs(x) for x, y in pairs)
 
 
@@ -301,13 +392,15 @@ def find_problems(diff: str, name_status: str) -> list[str]:
                     problems.append(f"{old} -> {new}: fixture/snapshot moved out of the fixtures")
                 elif sim < 100:
                     problems.append(f"{old} -> {new}: fixture/snapshot renamed and edited")
+        elif s in ("M", "T") and FIXTURE_PATH.search(new):
+            # From name-status, not the diff: a binary fixture has no +/- lines.
+            problems.append(f"{new}: fixture/snapshot edited")
 
     for path, d in files.items():
         st = status.get(path, "M")
         ext = ext_of(path)
-        if FIXTURE_PATH.search(path) and st == "M":
-            problems.append(f"{path}: fixture/snapshot edited")
-            continue
+        if FIXTURE_PATH.search(path) and st in ("M", "T"):
+            continue  # reported from name-status above
         is_test = is_test_file(path)
         if is_test:
             for line in d["added"]:
@@ -331,11 +424,14 @@ def find_problems(diff: str, name_status: str) -> list[str]:
             new_scripts = [l.strip().rstrip(",") for l in d["added"] if PKG_TEST_SCRIPT.search(l)]
             if old_scripts and old_scripts != new_scripts:
                 problems.append(f"{path}: test script changed: {old_scripts[0][:60]} -> {(new_scripts or ['(removed)'])[0][:60]}")
-        # Tolerance words (orb, delta, precision...) are test vocabulary only
-        # under a test path; in Rust source they are domain data (an aspect's
-        # orb). Tolerance *constants* are checked everywhere.
+        # Tolerance words (orb, delta, precision...) and band / floor names
+        # are test vocabulary only under a test path; in Rust source they are
+        # domain data (an aspect's orb). Tolerance *constants* and coverage
+        # floors are checked everywhere.
         in_test_path = bool(TEST_PATH.search(path)) and not DOC_EXT.search(path)
-        problems += tolerance_changes(path, d["hunks"], in_test_path)
+        problems += guarded_changes(path, d["hunks"], in_test_path)
+        if in_test_path:
+            problems += assertion_changes(path, d["hunks"])
     return list(dict.fromkeys(problems))
 
 

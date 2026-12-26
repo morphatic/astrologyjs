@@ -1,6 +1,7 @@
 # Runbook: releasing and publishing astrologyjs
 
-Moved out of `CLAUDE.md` on 2026-12-26 (#42). `CLAUDE.md` keeps one line per topic and links here.
+Moved out of `CLAUDE.md` on 2026-12-26 (#42). The **This project** section of `AGENTS.md` keeps one line
+per topic and links here.
 This is the detail: why the pipeline is shaped the way it is, what has broken before, and how to
 recover. Read it before touching `.github/workflows/publish.yml`, `.github/release-please-config.json`
 or a release PR.

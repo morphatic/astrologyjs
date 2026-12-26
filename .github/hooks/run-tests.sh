@@ -6,6 +6,14 @@
 # CI only confirms what is already known. Detects the stack(s) present and
 # runs each suite; a project with no stack yet passes trivially.
 #
+# A project whose definition of done is more than the default (swephrs runs
+# its Swiss Ephemeris parity only with --all-features) puts its full test
+# command in .github/test-command, a bash script the project owns (run with
+# -e and pipefail, so any failing line fails the push); standards
+# sync never touches it. When that file exists it runs instead of the
+# detection below. Example:
+#   cargo test --workspace --all-features --quiet
+#
 # Skip once (e.g. a push that only moves a branch pointer):
 #   LEFTHOOK_EXCLUDE=tests git push ...
 
@@ -19,6 +27,12 @@ need() {
   echo "Install it, or skip once with: LEFTHOOK_EXCLUDE=tests git push ..." >&2
   exit 1
 }
+
+if [[ -f .github/test-command ]]; then
+  echo "run-tests: .github/test-command"
+  bash -e -o pipefail .github/test-command
+  exit 0
+fi
 
 ran=0
 if [[ -f package.json ]]; then

@@ -1,5 +1,5 @@
 name: Documentation / Spec
-description: Report or propose a change to docs (CLAUDE.md, plinth/specs/*, plinth/planning/*, plinth/research/*, README, ADRs, etc.).
+description: Report or propose a change to docs (AGENTS.md, plinth/specs/*, plinth/planning/*, plinth/research/*, README, ADRs, etc.).
 title: "[docs]: "
 labels: ["documentation"]
 body:

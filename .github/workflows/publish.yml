@@ -43,7 +43,7 @@ name: Release and publish
 # create the release because that branch component does not match the
 # one derived from package.json. It fails silently: green run, version
 # bumped, no tag, no publish. That wedged 2.0.0 and 2.0.1. See "If a
-# release wedges" in CLAUDE.md.
+# release wedges" in plinth/runbooks/release-and-publish.md.
 # ─────────────────────────────────────────────────────────────────────
 
 on:
