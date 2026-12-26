@@ -10,8 +10,8 @@ Propose it to Morgan with the reason; add a row only once he agrees. Keep each e
 
 | Standard (file § section) | What this repo does instead | Why | Decided | Revisit |
 | --- | --- | --- | --- | --- |
-| `templates/github/workflows/release-please.yml` | No separate `release-please.yml`. release-please and the npm publish run as two jobs in `.github/workflows/publish.yml`, which also carries the standard's untagged-release guard. | npm trusted publishing validates the *calling* workflow's filename, and a tag or release created with `GITHUB_TOKEN` starts no other workflow, so a separate release workflow could never trigger the publish. See `plinth/runbooks/release-and-publish.md`. | Proposed 2026-12-26 (#42), pending Morgan | When npm or GitHub changes either rule |
-| `AGENTS.md` § Testing: "Libraries have no Gherkin" | Keeps `features/` (33 cucumber-js scenarios, run on Node 22+ in CI). | They predate standards v1 and test the consumer-facing surface. Removing tests needs Morgan's approval in a dedicated `test:` PR, with evidence that they duplicate the vitest suites. | Proposed 2026-12-26 (#42), pending Morgan | At the next twice-yearly test audit |
+| `templates/github/workflows/release-please.yml` | No separate `release-please.yml`. release-please and the npm publish run as two jobs in `.github/workflows/publish.yml`, which also carries the standard's untagged-release guard. | npm trusted publishing validates the *calling* workflow's filename, and a tag or release created with `GITHUB_TOKEN` starts no other workflow, so a separate release workflow could never trigger the publish. See `plinth/runbooks/release-and-publish.md`. | Approved by Morgan 2026-12-26 (#42) | When npm or GitHub changes either rule |
+| `AGENTS.md` § Testing: "Libraries have no Gherkin" | Keeps `features/` (33 cucumber-js scenarios, run on Node 22+ in CI). | They predate standards v1 and test the consumer-facing surface. Removing tests needs Morgan's approval in a dedicated `test:` PR, with evidence that they duplicate the vitest suites. | Approved by Morgan 2026-12-26 (#42) | At the next twice-yearly test audit |
 | `templates/github/workflows/ci.yml` § test | A Node 20/22/24 matrix running typecheck, lint, format, the unit suite with the coverage floor (`pnpm test:coverage`), and BDD on 22+. Extra `code` path filters for `test/**` and the toolchain configs. | `engines` declares Node ≥ 20.19, and a library that declares a floor must test it. The repo's suites live in `test/`, not `tests/`. | Project customization of a review file, 2026-12-26 | — |
 | `templates/github/release-please-config.json` | `release-type: node`, `include-component-in-tag: false`, `separate-pull-requests: true`. | The template's `simple` is a placeholder; this is an npm package. The other two settings stop the silent release wedge that hit 2.0.0 and 2.0.1. | Project customization of a review file, 2026-12-26 | — |
 | `coding-standards-typescript.md`: `import-x/no-default-export` | Bans default exports with core ESLint's `no-restricted-syntax` (`ExportDefaultDeclaration`), with config files exempted. | Same rule with no plugin dependency. The unused `eslint-plugin-import` devDependency was removed. | 2026-12-26 (#42) | If the rule needs import-x's other checks |
@@ -19,6 +19,6 @@ Propose it to Morgan with the reason; add a row only once he agrees. Keep each e
 
 ## Files opted out of syncing
 
-Pending Morgan's agreement in the #42 PR (see the first row above):
+Approved by Morgan 2026-12-26 (see the first row above):
 
 sync-skip: .github/workflows/release-please.yml
