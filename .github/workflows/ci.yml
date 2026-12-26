@@ -256,9 +256,11 @@ jobs:
       # is a dev tool, not a runtime constraint, so it runs where it can.
       - run: pnpm test:bdd
         if: matrix.node != '20'
-      # The README tells users to run `pnpm docs`; build it so a toolchain
-      # change can't break it unnoticed (as a dependency override once did).
-      - run: pnpm docs
+      # Build the API reference so a toolchain change can't break it
+      # unnoticed (as a dependency override once did). `pnpm run docs`, not
+      # `pnpm docs`: the latter is a pnpm built-in that opens the package's
+      # homepage in a browser and never runs the script.
+      - run: pnpm run docs
         if: matrix.node == '22'
 
   audit:
