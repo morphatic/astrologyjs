@@ -109,9 +109,11 @@ function temporalOffsetMinutes(instantMs: number, zone: string): number {
  * Whether both implementations are reading the same time-zone data here.
  *
  * `temporal-polyfill` does not always agree with the platform's tzdb on
- * historical offsets. Around 1947-06-01 it puts `Europe/Oslo` at +02:00 while
- * the platform says +03:00, and there the two are not describing the same
- * world: an instant one of them calls midnight, the other calls 01:00. This
+ * historical offsets. Up to 1.0.5 it put `Europe/Oslo` at +02:00 around
+ * 1947-06-01 while the platform said +03:00, and there the two were not
+ * describing the same world: an instant one of them called midnight, the
+ * other called 01:00. 1.0.9 agrees on that case, but tzdb vintages will drift
+ * apart again. This
  * library is defined in terms of the platform's `Intl` — that is the whole
  * point of not bundling a timezone database — so where the oracle contradicts
  * the platform it cannot adjudicate, and comparing them measures the
@@ -119,8 +121,7 @@ function temporalOffsetMinutes(instantMs: number, zone: string): number {
  *
  * The guard is deliberately narrow: it declines to compare only when the two
  * disagree about the offset itself, which is checkable, rather than excluding
- * whole date ranges on suspicion. See the sibling test for the cases this
- * excludes and what the library does with them.
+ * whole date ranges on suspicion.
  */
 function sameZoneData(local: string, zone: string): boolean {
   const naive = Date.parse(`${local}Z`);
@@ -143,6 +144,14 @@ describe('agreement with temporal-polyfill', () => {
       ['1990-05-15T17:45:00', 'Asia/Kathmandu'],
       ['2024-06-15T12:00:00', 'Australia/Sydney'],
       ['2024-09-08T02:30:00', 'Pacific/Chatham'], // 45-minute offset zone
+      // Historical midnight transitions. temporal-polyfill up to 1.0.5 read
+      // different tzdb data from the platform for all four, so they had to be
+      // excluded; from 1.0.9 the two agree, and these are the cases the
+      // library could once not be checked on.
+      ['1947-06-01T00:00:00', 'Europe/Oslo'],
+      ['1946-07-15T00:00:00', 'America/Santiago'],
+      ['2010-09-01T00:00:00', 'Africa/Cairo'],
+      ['2014-06-01T00:00:00', 'Africa/Cairo'],
     ];
     for (const [local, zone] of cases) {
       expect({ local, zone, ...viaLibrary(local, zone) }).toEqual({
@@ -172,60 +181,6 @@ describe('agreement with temporal-polyfill', () => {
       ),
       { numRuns: 750 },
     );
-  });
-
-  describe('where the two disagree about the time-zone data itself', () => {
-    /**
-     * Every case the property test surfaced before the guard existed.
-     *
-     * All four are historical midnight transitions, and in all four the
-     * platform's tzdb and `temporal-polyfill` place the zone at different
-     * offsets. These are not near-misses to be tolerated: they are cases where
-     * the oracle is describing a different history.
-     */
-    const DIVERGENT: readonly (readonly [string, string])[] = [
-      ['1947-06-01T00:00:00', 'Europe/Oslo'],
-      ['1946-07-15T00:00:00', 'America/Santiago'],
-      ['2010-09-01T00:00:00', 'Africa/Cairo'],
-      ['2014-06-01T00:00:00', 'Africa/Cairo'],
-    ];
-
-    /** The wall clock the platform reports for an instant, as an ISO local string. */
-    function platformLocal(instant: string, zone: string): string {
-      const ms = Date.parse(instant);
-      return new Date(ms + platformOffsetMinutes(ms, zone) * 60_000).toISOString().slice(0, 19);
-    }
-
-    for (const [local, zone] of DIVERGENT) {
-      it(`excludes ${zone} at ${local}, and the library still round-trips`, () => {
-        // The guard must actually catch it, or the property test stays flaky.
-        expect(sameZoneData(local, zone), 'guard did not fire').toBe(false);
-
-        const mine = viaLibrary(local, zone);
-        if (mine.kind === 'ok' && mine.instant !== undefined) {
-          // The library's answer is correct by the only standard that applies:
-          // fed back through the platform's own formatter, it is the wall clock
-          // that was asked for.
-          expect(platformLocal(mine.instant, zone)).toBe(local);
-        } else {
-          // Or it refused, which is the other honest outcome. What it must never
-          // do is return an instant that is not the requested wall clock.
-          expect(['ambiguous', 'nonexistent']).toContain(mine.kind);
-        }
-      });
-    }
-
-    it('is the oracle that fails the round-trip, not the library', () => {
-      // Stated as an assertion rather than a comment so it stops being true
-      // loudly, if a future temporal-polyfill adopts the platform's tzdb.
-      const mismatched = DIVERGENT.filter(([local, zone]) => {
-        const theirs = viaTemporal(local, zone);
-        return theirs.kind === 'ok' && theirs.instant !== undefined
-          ? platformLocal(theirs.instant, zone) !== local
-          : false;
-      });
-      expect(mismatched.length).toBeGreaterThan(0);
-    });
   });
 
   it('agrees around DST transitions specifically, where disagreement is likeliest', () => {

@@ -73,10 +73,11 @@ the approval ritual, the legacy publish — is in
 
 ## Dependencies
 
-- **Held back:** `temporal-polyfill` is pinned at `1.0.5`. 1.0.9 agrees with the platform's
-  time-zone data on four historical transitions that `src/time/resolve.differential.test.ts` asserts
-  it disagrees on (a deliberate tripwire). Moving it is a spec decision for Morgan, not a dependency
-  bump.
+- **`temporal-polyfill` is the oracle for `src/time/resolve.differential.test.ts`.** From 1.0.9 it
+  agrees with the platform's time-zone data on four historical transitions (Oslo 1947, Santiago
+  1946, Cairo 2010 and 2014) that 1.0.5 disagreed on; they are now in the "documented hard cases".
+  If a Dependabot bump fails that test, the oracle and the platform's tzdb have drifted apart: read
+  the diff before touching library code.
 - Refreshing the lockfile means `pnpm update --depth Infinity`. `vite` is a direct devDependency
   because pnpm will not move a peer-resolved package otherwise.
 
@@ -102,9 +103,22 @@ the approval ritual, the legacy publish — is in
 
 ## Current state
 
-- **2.0.2 is live on npm** (`latest`); `1.3.2` is the tombstone (`legacy`). The NLSpec is complete
-  and every Definition-of-Done box is ticked.
-- **Standards v1** synced 2026-12-26 (#42): `AGENTS.md`, lefthook gates, SHA-pinned workflows,
-  nightly audit issues, Dependabot cooldown, coverage floor, publish-job hardening.
-- **Open:** #43 (external code review trial, wave 6), #30 (swephrs v0.17.0, transitive),
-  and the `temporal-polyfill` tripwire decision above.
+Handoff note, 2026-12-26.
+
+- **Done:** standards v1 sync and the #42 backlog landed in #46 (`80c967a`). Closed: #42, #29, and
+  Dependabot #38, #39 and #45, all replaced by #46. CI and the release guard are green on `main`.
+  2.0.2 is live on npm (`latest`); `1.3.2` is the tombstone (`legacy`). The NLSpec's
+  Definition-of-Done boxes are all ticked.
+- **Repo settings applied:** release-please may open PRs again, the `release` environment requires
+  approval, the release-tag ruleset is on, and actions must be pinned to commit SHAs.
+- **In flight:** the `temporal-polyfill` 1.0.9 PR (`test/temporal-polyfill-1.0.9`), awaiting
+  Morgan's merge approval.
+- **Next:** #43, the external code-review trial (wave 6 of morphatic/new-project-scaffold#9).
+  #30 (swephrs v0.17.0) is transitive and waits on Morphemeris.
+  morphatic/new-project-scaffold#19 tracks the template bugs found during this sync.
+- **Confirmed by Morgan 2026-12-26:** the npm trusted publisher names environment `release`; both
+  pending deviations are approved (`plinth/deviations.md`); the gh `workflow` scope stays on while
+  the other repos are synced.
+- **`temporal-polyfill` tripwire resolved:** Morgan approved the upgrade to 1.0.9 on 2026-12-26.
+  The four historical cases moved into "agrees on the documented hard cases"; the "oracle fails
+  the round-trip" test was retired; the `sameZoneData` guard stays.
