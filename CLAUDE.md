@@ -18,8 +18,7 @@ forks, and broke when its ephemeris backend (`http://www.morphemeris.com/ephemer
   matter as much as the code. The register is plain and unspun: this was a part-time project that
   outran its author's bandwidth, the backend went away, and there is a real service behind it now.
   Do not oversell, and do not apologize at length.
-- **The project is low priority.** It exists as a discovery funnel for Morphemeris. Keep work
-  proportionate.
+- **The project is low priority.** Keep maintenance work proportionate.
 
 The binding spec is `plinth/specs/astrologyjs.nlspec.md`. Start with
 `plinth/specs/astrologyjs.nlspec.index.md`, load the contract for implementation work, and pull the
@@ -59,7 +58,8 @@ rationale (`.nlspec.rationale.md`) only at a judgment call.
 - **Read the proposed version on the release PR before merging it.** To force a version, land a
   commit whose body has `Release-As: x.y.z`.
 - **Release PR CI waits at "Approve workflows to run". That is deliberate; do not engineer it away.**
-  The publish job also waits for approval in the `release` environment.
+  The publish job also runs in the `release` environment, which requires Morgan's approval once
+  `.github/setup-github.sh` has created it (until then GitHub creates it on first use, with no reviewers).
 - **If a release wedges** (green run, no tag): `separate-pull-requests` must stay `true`; CI now
   validates it, and the release job fails if a manifest version is untagged. Recovery steps are in
   the runbook.

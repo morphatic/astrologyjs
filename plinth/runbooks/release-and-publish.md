@@ -27,6 +27,10 @@ The things this depends on, all easy to break:
   at least one allowed action, so leaving that box untouched is a publish failure. The environment
   must match the publish job's `environment: release`: the GitHub OIDC token carries it, and a
   mismatch fails the publish with an unhelpful 404.
+- **"Allow GitHub Actions to create and approve pull requests" must stay on** (repo Settings →
+  Actions → General; API field `can_approve_pull_request_reviews`). release-please runs on the
+  default `GITHUB_TOKEN` and cannot open its release PR without it. #41's `setup-github.sh` turned
+  it off on 2026-12-20; the standards v1 script leaves it alone, so it does not turn it back on.
 - **The `release` environment requires Morgan's approval** before the publish job starts (standards
   v1). `.github/setup-github.sh` creates it. The job waits, visibly, at "Waiting for review".
 - **Release and publish must stay in one workflow.** release-please creates the tag and release with
@@ -166,10 +170,13 @@ auto-merge) asks for it at job level. Keep that shape when adding a workflow.
 **Patch and minor** updates, including grouped ones, once `CI (required check)` passes (standards
 v1, morphatic/new-project-scaffold#9; until 2026-12-26 this repo auto-merged patch only). Majors wait
 for review. Failing PRs are consolidated by hand into one or two PRs rather than fixed one by one.
-The workflow runs only when Dependabot both opened the PR and triggered the run, so a fix commit
-pushed onto a Dependabot branch never auto-merges. Dependabot waits 3 days after a release before
+The workflow enables auto-merge only when Dependabot both opened the PR and triggered the run. Once
+enabled, auto-merge stays on if someone else pushes to the branch, so before pushing a fix onto a
+Dependabot PR, turn it off: `gh pr merge --disable-auto <num>`. Dependabot waits 3 days after a release before
 proposing it (`cooldown`), and pnpm refuses releases younger than 3 days (`minimumReleaseAge` in
-`pnpm-workspace.yaml`).
+`pnpm-workspace.yaml`). Security updates skip Dependabot's cooldown but not pnpm's: a security fix
+younger than 3 days needs an explicit, reviewed `minimumReleaseAgeExclude: [<pkg>]` entry, never a
+lowered global value.
 
 Two things it depends on, both added to `setup-github.sh` and applied to the live repo on
 2026-10-06 after #32 sat open: the repo's **Allow auto-merge** setting (without it every PR's
@@ -210,11 +217,18 @@ Three things that were verified rather than assumed, so nobody has to re-derive 
   effectively unpublished 2.x. `--tag legacy` is load-bearing, and the workflow reads `latest`
   before and after and fails the run if it moved. Dist-tags do not affect range resolution, so
   `^1.3.1` still resolves to 1.3.2 — which is the entire point of shipping it.
-- **The trusted publisher's environment applies to both branches.** Since 2026-12-26 it names
-  `release`, so a future tombstone publish from `legacy/1.x` needs `environment: release` on its
-  publish job too, or npm rejects it.
 - **Trusted publishing authorizes `npm publish` only.** `npm deprecate` and `npm dist-tag` still
   need an interactive login, so they stay manual.
+
+Two consequences of the 2026-12-26 standards sync for any future tombstone publish (not yet
+exercised):
+
+- **The trusted publisher's environment applies to both branches.** Once npmjs.com names
+  `release`, the `legacy/1.x` publish job needs `environment: release` too, or npm rejects it.
+- **SHA-pinning enforcement is repo-wide.** `setup-github.sh` turns it on after checking only the
+  current checkout, but `legacy/1.x`'s workflows use tag refs (`actions/checkout@v7`). Pin them
+  (`tools/pin_actions.py` in new-project-scaffold) before running that workflow, or it fails at
+  startup.
 
 Working-tree note: `main` and `legacy/1.x` have completely different dependency trees. Switching
 between them requires `pnpm install`.

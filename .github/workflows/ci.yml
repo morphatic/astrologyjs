@@ -172,7 +172,7 @@ jobs:
       # Guard against the two release-please misconfigurations that make a
       # merged release PR do NOTHING (no tag, no release, no publish) while
       # the workflow exits 0. This wedged 2.0.0 and 2.0.1; see
-      # plinth/runbooks/release-please.md.
+      # plinth/runbooks/release-and-publish.md.
       - name: validate release-please config
         if: hashFiles('.github/release-please-config.json') != ''
         run: |
@@ -256,11 +256,15 @@ jobs:
       # is a dev tool, not a runtime constraint, so it runs where it can.
       - run: pnpm test:bdd
         if: matrix.node != '20'
+      # The README tells users to run `pnpm docs`; build it so a toolchain
+      # change can't break it unnoticed (as a dependency override once did).
+      - run: pnpm docs
+        if: matrix.node == '22'
 
   audit:
     # Dependency-advisory gate, delegated to the reusable workflow in
-    # audit.yml (which also self-schedules daily — see its header for
-    # the full rationale). Called here only when the dependency graph
+    # audit.yml (run nightly by audit-nightly.yml — see audit.yml's header
+    # for the full rationale). Called here only when the dependency graph
     # itself can change, so the advisory check stays on the merge path
     # for exactly the PRs that need it.
     name: audit
