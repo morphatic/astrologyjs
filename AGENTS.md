@@ -208,7 +208,9 @@ the approval ritual, the legacy publish — is in
   agrees with the platform's time-zone data on four historical transitions (Oslo 1947, Santiago
   1946, Cairo 2010 and 2014) that 1.0.5 disagreed on; they are now in the "documented hard cases".
   If a Dependabot bump fails that test, the oracle and the platform's tzdb have drifted apart: read
-  the diff before touching library code.
+  the diff before touching library code. Keep the test's `sameZoneData` guard even though the
+  oracle currently agrees: tzdb versions will drift apart again, and the guard declines to compare
+  only where the two disagree about the offset itself.
 - Refreshing the lockfile means `pnpm update --depth Infinity`. `vite` is a direct devDependency
   because pnpm will not move a peer-resolved package otherwise.
 - **Never commit a Morphemeris API key.** Locally it is in the gitignored `.env.local`. In CI it is
