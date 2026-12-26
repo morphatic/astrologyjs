@@ -206,7 +206,7 @@ header. For anything beyond a demo, proxy through your own backend and keep the 
 ## Documentation
 
 - [Glyph tables](./docs/glyphs.md) — Unicode codepoints and the Kairon Semiserif ASCII map
-- API reference — generated with `pnpm docs`
+- API reference — generated with `pnpm run docs`
 - [Specification](./plinth/specs/astrologyjs.nlspec.index.md) — the binding contract, if you want to
   know why something behaves the way it does
 

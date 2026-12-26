@@ -1,0 +1,15 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+#
+# CodeRabbit: level 2 (external) review only, on request (standards v1,
+# AGENTS.md § Code review). Automatic review is off; a review runs when the PR
+# gets the `review:external` label, or when someone comments
+# `@coderabbitai review` on a line of its own. Request it once per PR, after
+# the level 1 (/code-review high) fixes are in.
+reviews:
+  auto_review:
+    enabled: false
+    labels:
+      - "review:external"
+    ignore_usernames:
+      - "dependabot[bot]"
+      - "github-actions[bot]"

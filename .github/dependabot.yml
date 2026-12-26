@@ -9,16 +9,27 @@ version: 2
 # opens those PRs immediately regardless.
 #
 # Groups cover minor + patch for ALL dependency types (runtime + dev).
-# Major bumps stay individual PRs for human review. Note the grouped
-# PR's update-type is the highest bump in the group, so the patch-only
-# auto-merge in dependabot-auto-merge.yml usually defers grouped PRs
-# to human review — that's intended.
+# Major bumps stay individual PRs for human review. Green minor/patch PRs
+# (including grouped ones) auto-merge via dependabot-auto-merge.yml;
+# failing ones are consolidated by hand into one or two PRs, so CI doesn't
+# run once per update.
+#
+# Release-age delay (standards v1, morphatic/new-project-scaffold#9): every
+# block has `cooldown: default-days: 3`, so a release must be 3 days old
+# before Dependabot proposes it. Compromised releases are usually yanked
+# within that window. Cooldown does not apply to security updates, which
+# Dependabot still opens immediately.
+#
+# github-actions: workflows pin actions to commit SHAs with a `# vX.Y.Z`
+# comment; Dependabot updates the SHA and the comment together.
 
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 3
     open-pull-requests-limit: 5
     commit-message:
       prefix: ci
@@ -44,6 +55,8 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    cooldown:
+      default-days: 3
     open-pull-requests-limit: 10
     commit-message:
       prefix: chore

@@ -1,19 +1,19 @@
 name: audit
 
 # Dependency-advisory gate. Advisories arrive on calendar time, not
-# commit time, so this is a reusable workflow with two entry points
+# commit time, so this is a reusable workflow with two callers
 # (pattern ported from heliotrek issue #206):
 #
-#   - workflow_call from ci.yml — runs on the merge path, but only
-#     for PRs/pushes that touch dependency manifests or lockfiles
-#     (the `deps` path filter in ci.yml). Those are the only changes
-#     that can alter the dependency graph.
-#   - Daily schedule against the default branch — catches newly
-#     published advisories even when no code is moving. Heliotrek
-#     returned from a two-month idle gap to 11 accumulated high CVEs;
-#     a daily run surfaces them the morning they ship instead. A
-#     scheduled failure emails the repo owner via GitHub's default
-#     workflow-failure notification.
+#   - ci.yml — runs on the merge path, but only for PRs/pushes that
+#     touch dependency manifests or lockfiles (the `deps` path filter).
+#     Those are the only changes that can alter the dependency graph,
+#     so they stay gated by the audit.
+#   - audit-nightly.yml — daily against the default branch, so new
+#     advisories surface even when no code is moving (heliotrek came back
+#     from a two-month idle gap to 11 accumulated high CVEs). A failure
+#     there opens or updates an issue instead of failing anyone's PR
+#     (standards v1 decision): a new advisory must not block the
+#     unrelated PRs, including the Dependabot PRs that would fix it.
 #
 # workflow_dispatch is for ad-hoc runs from the Actions tab.
 #
@@ -24,10 +24,6 @@ name: audit
 on:
   workflow_call:
   workflow_dispatch:
-  schedule:
-    # 05:00 UTC daily; ci.yml's weekly full-matrix run is offset to
-    # 05:30 so the two never contend for the concurrency group.
-    - cron: '0 5 * * *'
 
 # Read-only by default. Jobs that need more ask for it themselves, so a
 # compromised step in any other job cannot push, tag or release.
@@ -40,18 +36,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # --- npm/pnpm ----------------------------------------------------
       # No `cache: pnpm` and no `pnpm install`: `pnpm audit` reads
       # pnpm-lock.yaml and queries the registry's advisory endpoint —
       # it does not need node_modules.
-      - uses: pnpm/action-setup@v6
+      # No `version:`: pnpm/action-setup reads package.json's
+      # `packageManager`, and passing both fails the job.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         if: hashFiles('pnpm-lock.yaml') != ''
-        with:
-          version: 10
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: hashFiles('pnpm-lock.yaml') != ''
         with:
           node-version: 22
@@ -64,12 +60,14 @@ jobs:
         run: pnpm audit --audit-level high
 
       # --- Rust --------------------------------------------------------
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         if: hashFiles('Cargo.lock') != ''
+        with:
+          toolchain: stable
 
       # taiki-e/install-action ships precompiled binaries so cargo-audit
       # doesn't need a 3-min `cargo install` build on every run.
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         if: hashFiles('Cargo.lock') != ''
         with:
           tool: cargo-audit
@@ -84,7 +82,7 @@ jobs:
       # --- Python (uv) ---------------------------------------------------
       # Uncomment when a Python stack lands (pip-audit reads the
       # environment, so it needs the sync first):
-      # - uses: astral-sh/setup-uv@v9
+      # - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
       #   if: hashFiles('uv.lock') != ''
       # - run: uv sync
       #   if: hashFiles('uv.lock') != ''
