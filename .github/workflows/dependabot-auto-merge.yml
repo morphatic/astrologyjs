@@ -1,13 +1,21 @@
 name: Dependabot auto-merge
 
-# Auto-enable squash-merge on dependabot PRs for patch-level updates.
-# GitHub holds the merge until all required checks (defined by branch
-# protection) pass. Minor and major bumps are left for human review.
+# Auto-enable squash-merge on Dependabot PRs for patch and minor updates
+# (standards v1, morphatic/new-project-scaffold#9: "green patch/minor PRs
+# may auto-merge"). GitHub holds the merge until every required check
+# passes, so only green PRs merge. Major bumps are left for review, and
+# failing PRs are consolidated by hand.
+#
+# This is the one standing exception to "never merge without Morgan's
+# approval": he approved the policy once, for this class of PR. It covers
+# Dependabot's own changes only: once anyone else pushes a fix onto a
+# Dependabot branch, the second job turns auto-merge off, and the fixed PR
+# needs Morgan's approval like any other.
 
-on: pull_request
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
 
-# Read-only by default. Jobs that need more ask for it themselves, so a
-# compromised step in any other job cannot push, tag or release.
 permissions:
   contents: read
 
@@ -16,13 +24,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # Both conditions: Dependabot opened the PR AND Dependabot triggered
-    # this run. fetch-metadata only inspects the first commit, so checking
-    # the author alone would let a fix commit pushed by Claude or Morgan onto
-    # a Dependabot branch auto-merge without per-PR approval.
-    if: >-
+    # this run, so a run started by someone else's push never *enables*
+    # auto-merge. That alone doesn't stop the merge: auto-merge enabled by
+    # Dependabot's first run stays on. The disable-on-foreign-push job below
+    # turns it off.
+    #
+    # zizmor's bot-conditions audit calls `github.actor` spoofable, and its
+    # auto-fix swaps it for the PR-author check, which would drop the
+    # "Dependabot triggered this run" half. Dependabot PRs here come from
+    # the same repo, and runs on fork PRs get a read-only token, so they
+    # can't enable auto-merge anyway.
+    if: >- # zizmor: ignore[bot-conditions]
       github.event.pull_request.user.login == 'dependabot[bot]' &&
       github.actor == 'dependabot[bot]'
-    # Enabling auto-merge needs both write scopes.
     permissions:
       contents: write
       pull-requests: write
@@ -40,4 +54,32 @@ jobs:
         run: gh pr merge --auto --squash "$PR_URL"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Someone other than Dependabot (Claude, Codex, Morgan) pushed onto a
+  # Dependabot branch, usually to fix a failing update. Auto-merge enabled
+  # earlier would merge that fix on green with no review, so turn it off.
+  # (Dependabot's own rebases run as dependabot[bot] and leave it on.)
+  disable-on-foreign-push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: >-
+      github.event.action == 'synchronize' &&
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.actor != 'dependabot[bot]'
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Disable auto-merge
+        run: |
+          if [ "$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest != null')" = "true" ]; then
+            gh pr merge --disable-auto "$PR_URL"
+            echo "Auto-merge disabled: $ACTOR pushed to this Dependabot PR, so it needs Morgan's approval."
+          else
+            echo "Auto-merge was not enabled; nothing to do."
+          fi
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          ACTOR: ${{ github.actor }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

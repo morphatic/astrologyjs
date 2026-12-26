@@ -2,9 +2,9 @@
 #
 # docs-only-push.sh — pre-push: hold back pushes that contain only docs.
 #
-# Standards v1 (AGENTS.md § Git): docs-only commits (Markdown or plinth/ only)
-# stay local until code joins them, so CI doesn't run for a README tweak and
-# the docs ride along with the next real change.
+# Standards v1 (AGENTS.md § Git): docs-only commits (Markdown only) stay
+# local until code joins them, so CI doesn't run for a README tweak and the
+# docs ride along with the next real change.
 #
 # Reads git's pre-push lines on stdin ("<local ref> <local sha> <remote ref>
 # <remote sha>"). If every file changed in every ref being pushed is docs,
@@ -18,7 +18,9 @@ set -euo pipefail
 [[ "${DOCS_ONLY_PUSH:-0}" == "1" ]] && exit 0
 
 zero="0000000000000000000000000000000000000000"
-is_docs() { [[ "$1" == *.md || "$1" == plinth/* ]]; }
+# Markdown only. Not all of plinth/: it also holds files CI reads, such as
+# plinth/coverage-floor, and a change to one of those must reach CI.
+is_docs() { [[ "$1" == *.md ]]; }
 
 any_code=0
 any_change=0
@@ -41,7 +43,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 done
 
 if [[ $any_change -eq 1 && $any_code -eq 0 ]]; then
-  echo "docs-only-push: this push changes only docs (Markdown / plinth/)."
+  echo "docs-only-push: this push changes only docs (Markdown)."
   echo ""
   echo "Docs-only commits stay local until code joins them (AGENTS.md § Git),"
   echo "so CI doesn't run for docs alone. Keep committing; they'll go up with"
