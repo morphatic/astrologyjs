@@ -46,3 +46,5 @@ node_modules/
 
 # Generated API reference (typedoc)
 docs/api/
+
+coverage/
