@@ -1,0 +1,70 @@
+name: audit (nightly)
+
+# Daily dependency-advisory run against the default branch. It reuses
+# audit.yml, and instead of only turning red it opens (or updates) a
+# single tracking issue, labelled `security`, so the advisory lands where
+# the weekday maintenance digest looks. When a later run is clean, the
+# issue is closed with a comment.
+#
+# Why not fail the required check instead (standards v1 decision,
+# morphatic/new-project-scaffold#9): a new advisory is calendar news, not a
+# property of the PR being tested. Failing every PR's required check would
+# block unrelated work, including the Dependabot PRs that fix the advisory.
+# PRs that change dependencies still run the audit as part of ci.yml.
+
+on:
+  schedule:
+    # 05:00 UTC daily; ci.yml's weekly full-matrix run is offset to
+    # 05:30 so the two never contend.
+    - cron: '0 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    uses: ./.github/workflows/audit.yml
+
+  report:
+    name: report
+    needs: audit
+    if: always() && (needs.audit.result == 'failure' || needs.audit.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RESULT: ${{ needs.audit.result }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Open, update or close the tracking issue
+        run: |
+          set -euo pipefail
+          title="Dependency audit: open advisories on the default branch"
+
+          # No checkout in this job: always pass --repo.
+          gh label create security --repo "$REPO" --color B60205 \
+            --description "Security advisories and fixes" >/dev/null 2>&1 || true
+
+          existing=$(gh issue list --repo "$REPO" --state open --label security \
+            --json number,title --jq ".[] | select(.title == \"$title\") | .number" | head -n1)
+
+          if [ "$RESULT" = "failure" ]; then
+            body="The nightly dependency audit failed: ${RUN_URL}
+
+          Read the audit job's log for the advisories. Fix them in one PR (or let the matching Dependabot security PRs through), then this issue closes itself after the next clean nightly run."
+            if [ -n "$existing" ]; then
+              gh issue comment "$existing" --repo "$REPO" --body "Still failing: ${RUN_URL}"
+              echo "Updated issue #$existing."
+            else
+              gh issue create --repo "$REPO" --title "$title" --label security --body "$body"
+            fi
+          elif [ -n "$existing" ]; then
+            gh issue close "$existing" --repo "$REPO" --comment "Nightly audit is clean again: ${RUN_URL}"
+            echo "Closed issue #$existing."
+          else
+            echo "Audit clean; no open tracking issue."
+          fi

@@ -1,7 +1,16 @@
 name: CI
 
-# All node-based actions pinned to major versions that run on Node 22+ runtime.
-# If you ever downgrade an action, verify its action.yml doesn't request node20.
+# Supply chain (standards v1, morphatic/new-project-scaffold#9):
+#   - Every action is pinned to a commit SHA with its version as a trailing
+#     comment (`@<sha> # v1.2.3`). Dependabot's github-actions entry keeps the
+#     pins current (tools/pin_actions.py in new-project-scaffold).
+#   - The default GITHUB_TOKEN is read-only (top-level `permissions`). A job
+#     that needs more asks for exactly that, on the job.
+#   - Never interpolate `${{ ... }}` into a `run:` script. Pass values through
+#     `env:` and use them as shell variables, so nothing user-controlled is
+#     ever parsed as shell.
+#   - pnpm/action-setup gets no `version:`: it reads package.json's
+#     `packageManager`, and passing both fails the job.
 #
 # Compute-budget architecture (ported from heliotrek issue #206): the
 # `changes` job path-filters every downstream job, so a push only runs
@@ -19,8 +28,8 @@ name: CI
 #      before anyone noticed).
 #
 # The dependency-advisory job lives in audit.yml (reusable workflow):
-# called from here on dependency-graph changes, and self-scheduled
-# daily so new advisories surface even when no code is moving.
+# called from here on dependency-graph changes, and nightly from
+# audit-nightly.yml, which opens an issue instead of failing PRs.
 #
 # Per-language jobs are added by the /bootstrap-<lang> commands. When
 # you add a job: (1) give it its own filter key in the `changes` job,
@@ -36,7 +45,7 @@ on:
   workflow_dispatch:
   schedule:
     # Weekly full-matrix run on the default branch, Mondays 05:30 UTC —
-    # offset from audit.yml's daily 05:00 run so the two never contend.
+    # offset from audit-nightly.yml's 05:00 run so the two never contend.
     - cron: '30 5 * * 1'
 
 # Read-only by default. Jobs that need more ask for it themselves, so a
@@ -66,9 +75,9 @@ jobs:
     steps:
       # Checkout is required for diffing on push events; pull_request
       # events use the GitHub API and don't need it, but it's ~5 s.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: dorny/paths-filter@v4
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         if: github.event_name == 'pull_request' || github.event_name == 'push'
         with:
@@ -135,26 +144,83 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: pnpm/action-setup@v6
-        with:
-          version: 10
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
       - name: Install linters
         run: pnpm add -g cspell markdownlint-cli
 
+      # Exclusions are NOT listed here. They live in `cspell.json`
+      # (ignorePaths) and `.markdownlintignore`, which these CLIs read
+      # automatically, so CI and local runs agree and there is one place
+      # to edit. Generated files (CHANGELOG.md, docs/api, coverage) are
+      # excluded there: release-please writes CHANGELOG.md in a style
+      # markdownlint rejects, and that failure would land on the release PR.
       - name: cspell
         if: hashFiles('cspell.json') != ''
-        run: cspell --no-progress --no-summary "**/*" --exclude node_modules --exclude target --exclude dist --exclude docs/api --exclude CHANGELOG.md
+        run: cspell --no-progress --no-summary "**/*"
 
       - name: markdownlint
         if: hashFiles('.markdownlint.json') != ''
-        run: markdownlint "**/*.md" --ignore node_modules --ignore target --ignore dist --ignore docs/api --ignore CHANGELOG.md
+        run: markdownlint "**/*.md"
+
+      # Guard against the two release-please misconfigurations that make a
+      # merged release PR do NOTHING (no tag, no release, no publish) while
+      # the workflow exits 0. This wedged 2.0.0 and 2.0.1; see
+      # plinth/runbooks/release-please.md.
+      - name: validate release-please config
+        if: hashFiles('.github/release-please-config.json') != ''
+        run: |
+          cfg=.github/release-please-config.json
+
+          # `separate-pull-requests: false` enables the Merge plugin, whose
+          # release branch has no component segment; buildRelease() then
+          # mismatches it against the package name and silently returns.
+          if [ "$(jq -r '.["separate-pull-requests"]' "$cfg")" = "false" ]; then
+            echo "::error file=$cfg::separate-pull-requests must not be false — the Merge plugin drops the branch component and release-please silently skips the release."
+            exit 1
+          fi
+
+          # release-please reads this pattern in BOTH directions. An
+          # override that omits ${component} or ${version} cannot be read
+          # back, so it loses the component and declines to tag.
+          pattern="$(jq -r '.["pull-request-title-pattern"] // empty' "$cfg")"
+          if [ -n "$pattern" ]; then
+            case "$pattern" in
+              *'${component}'*) ;;
+              *) echo "::error file=$cfg::pull-request-title-pattern omits \${component} and cannot round-trip — delete the override to use the default."; exit 1 ;;
+            esac
+            case "$pattern" in
+              *'${version}'*) ;;
+              *) echo "::error file=$cfg::pull-request-title-pattern omits \${version} and cannot round-trip — delete the override to use the default."; exit 1 ;;
+            esac
+          fi
+
+          echo "release-please config OK"
+
+  test-tamper:
+    # Same check as the lefthook commit-msg hook, over the PR's whole diff,
+    # so `--no-verify` or a machine without lefthook can't get round it.
+    # Refuses added skips, deleted tests, changed tolerances and edited
+    # fixtures unless a commit in the PR explains them with a
+    # `Test-Change: <why>` trailer.
+    name: test-tamper
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Check the PR's test changes
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: python3 .github/hooks/test-tamper.py --range "origin/${BASE_REF}...HEAD"
 
   test:
     name: test (node ${{ matrix.node }})
@@ -171,11 +237,10 @@ jobs:
         # others are current. A library that declares a floor must test it.
         node: [20, 22, 24]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: pnpm/action-setup@v6
-        with: { version: 10 }
-      - uses: actions/setup-node@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
           cache: pnpm
@@ -183,7 +248,9 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm format:check
-      - run: pnpm test:unit
+      # The unit suite with the coverage floor (thresholds in
+      # vitest.config.ts; standards v1: every repo has one, only raised).
+      - run: pnpm test:coverage
       # @cucumber/cucumber@13 requires Node 22+, but the library's `engines`
       # floor is 20.19 and the unit suite must keep covering it. The BDD runner
       # is a dev tool, not a runtime constraint, so it runs where it can.
@@ -207,16 +274,18 @@ jobs:
     name: CI (required check)
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [changes, lint, test, audit]
+    needs: [changes, lint, test-tamper, test, audit]
     if: ${{ always() }}
     steps:
       - name: Verify all required jobs passed or were skipped
+        env:
+          NEEDS: ${{ toJson(needs) }}
         run: |
           # The `needs` context is a JSON object of {job: {result, outputs}}.
           # Path-filtered jobs legitimately report `skipped`; that passes
           # the gate. `failure` and `cancelled` fail it.
-          echo '${{ toJson(needs) }}' | jq -e 'to_entries | all(.value.result == "success" or .value.result == "skipped")' \
+          echo "$NEEDS" | jq -e 'to_entries | all(.value.result == "success" or .value.result == "skipped")' \
             || (echo "One or more required jobs failed:" \
-                && echo '${{ toJson(needs) }}' | jq 'to_entries | map({job: .key, result: .value.result})' \
+                && echo "$NEEDS" | jq 'to_entries | map({job: .key, result: .value.result})' \
                 && exit 1)
           echo "All required checks passed."

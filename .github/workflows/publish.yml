@@ -29,7 +29,7 @@ name: Release and publish
 #   Organization: morphatic
 #   Repository:   astrologyjs
 #   Workflow:     publish.yml      <- renaming this file breaks releases
-#   Environment:  (blank, unless the optional gate below is used)
+#   Environment:  release   <- must match the job's `environment:` below
 #   Allowed:      tick `npm publish`
 #
 # Configurations created after 2026-05-20 require at least one allowed
@@ -84,18 +84,170 @@ jobs:
       version: ${{ steps.release.outputs.version }}
       tag-name: ${{ steps.release.outputs.tag_name }}
     steps:
-      - uses: googleapis/release-please-action@v5
+      - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         id: release
         with:
           config-file: .github/release-please-config.json
           manifest-file: .github/.release-please-manifest.json
 
       - name: Report what happened
+        env:
+          RELEASE_CREATED: ${{ steps.release.outputs.release_created }}
+          TAG_NAME: ${{ steps.release.outputs.tag_name }}
         run: |
-          if [ "${{ steps.release.outputs.release_created }}" = "true" ]; then
-            echo "::notice::Released ${{ steps.release.outputs.tag_name }} — publishing."
+          if [ "$RELEASE_CREATED" = "true" ]; then
+            echo "::notice::Released $TAG_NAME — publishing."
           else
             echo "::notice::No release this run. Either the release PR was updated, or nothing releasable landed."
+          fi
+
+      # --- Guard: every version the manifest records must be tagged --------
+      #
+      # release-please can merge a release PR, report success and create no
+      # tag. Seen in morphatic/swephrs#65: its `github-release` phase rebuilds
+      # what to release by parsing the release PR's body, the body had been
+      # hand-edited into the multi-package `<details><summary>name: X.Y.Z`
+      # form, no package answered to that component, and the phase did
+      # nothing and exited 0. Nothing reported it; the release was cut by
+      # hand days later.
+      #
+      # The guard checks the end state, not that one cause: a release PR
+      # bumps .release-please-manifest.json in its own diff, so "the
+      # manifest at this commit records X, and tag X does not exist" is
+      # exactly what any silent no-op leaves behind. `contents` and
+      # `git/ref` are strongly consistent, unlike the search index behind
+      # `gh pr list --label`, which lags and once failed a release that
+      # had in fact completed (morphatic/swephrs#86).
+      #
+      # `0.0.0` is skipped: it is the manifest's starting value before the
+      # first release, so it never has a tag. A first release that silently
+      # no-ops is still caught, because its manifest then says e.g. 0.1.0.
+      #
+      # This job has no checkout, so everything goes through the API, with
+      # the repository named explicitly. Values reach the script only
+      # through `env:`.
+      - name: Verify every manifest version is tagged
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG_NAME: ${{ steps.release.outputs.tag_name }}
+        run: |
+          set -euo pipefail
+
+          tag_exists() {
+            gh api "repos/${REPO}/git/ref/tags/$1" >/dev/null 2>&1
+          }
+
+          # 1. If this run reports that it cut a release, that tag must exist.
+          if [ -n "${TAG_NAME:-}" ]; then
+            if tag_exists "$TAG_NAME"; then
+              echo "Verified tag ${TAG_NAME} exists."
+            else
+              echo "::error::release-please reported it created ${TAG_NAME}, but that tag does not exist."
+              exit 1
+            fi
+          fi
+
+          # 2. Every version recorded in the manifest at this commit must be
+          #    tagged. This is the check that catches a silent no-op: then
+          #    step 1 is skipped, because no release was created.
+          raw() {
+            gh api "repos/${REPO}/contents/$1?ref=${GITHUB_SHA}" \
+              -H "Accept: application/vnd.github.raw"
+          }
+          if ! manifest=$(raw .github/.release-please-manifest.json) \
+            || ! config=$(raw .github/release-please-config.json); then
+            echo "::error::Could not read .github/.release-please-manifest.json or release-please-config.json at ${GITHUB_SHA}."
+            exit 1
+          fi
+
+          # The tag name, rebuilt the way release-please builds it
+          # (strategies/base.ts, node.ts, rust.ts, util/tag-name.ts):
+          #   - each setting comes from the package entry, else the top level,
+          #     else release-please's default; booleans are tested with has(),
+          #     because jq's `//` treats false as missing;
+          #   - release-type defaults to node; include-component-in-tag and
+          #     include-v-in-tag default to true; tag-separator to "-";
+          #   - component = `component`, else `package-name`, else the
+          #     package's own name (node: package.json; rust: Cargo.toml);
+          #     python/simple packages have no derived component;
+          #   - node names drop their npm scope (@scope/pkg -> pkg);
+          #   - tag = <component><sep>v<version> when there is a component and
+          #     include-component-in-tag is on, else v<version>.
+          # Packages that never get a tag (draft releases without
+          # force-tag-creation, skip-github-release) are reported and skipped.
+          # One line per released package, fields separated by ASCII 0x1F
+          # (not tab: tab is IFS whitespace, so `read` would collapse an empty
+          # field such as the "v" of include-v-in-tag: false):
+          #   path version release-type with-component v sep component skip
+          entries=$(jq -rn --argjson m "$manifest" --argjson c "$config" '
+            def pick($p; $k; $d): if ($p | has($k)) then $p[$k] elif ($c | has($k)) then $c[$k] else $d end;
+            $m | to_entries[] | select(.value != "0.0.0")
+            | .key as $path | .value as $version
+            | (($c.packages // {})[$path] // {}) as $p
+            | [ $path, $version,
+                pick($p; "release-type"; "node"),
+                (pick($p; "include-component-in-tag"; true) | tostring),
+                (if pick($p; "include-v-in-tag"; true) then "v" else "" end),
+                pick($p; "tag-separator"; "-"),
+                ($p.component // $p["package-name"] // $c.component // $c["package-name"] // "-"),
+                (if pick($p; "skip-github-release"; false) then "skip-github-release"
+                 elif pick($p; "draft"; false) and (pick($p; "force-tag-creation"; false) | not) then "draft"
+                 else "-" end)
+              ] | join("\u001f")' | tr -d '\r')
+
+          if [ -z "$entries" ]; then
+            echo "No released versions in the manifest yet (all 0.0.0); nothing to verify."
+            exit 0
+          fi
+
+          derived_component() { # <path> <release-type>
+            local dir="$1"; [ "$dir" = "." ] && dir="" || dir="${dir}/"
+            case "$2" in
+              node) raw "${dir}package.json" 2>/dev/null | jq -r '.name // empty' 2>/dev/null | tr -d '\r' || true ;;
+              rust) raw "${dir}Cargo.toml" 2>/dev/null \
+                      | awk '/^\[/{p=($0=="[package]")} p && /^[ \t]*name[ \t]*=/{gsub(/.*=[ \t]*"|".*/,""); print; exit}' \
+                      | tr -d '\r' || true ;;
+              *) ;;
+            esac
+          }
+
+          missing=0
+          while IFS=$'\x1f' read -r path version rtype with_comp v sep comp skip; do
+            if [ "$skip" != "-" ]; then
+              echo "::notice::${path} ${version}: ${skip} is set, so release-please creates no tag; not checked."
+              continue
+            fi
+            if [ "$comp" = "-" ]; then
+              comp=$(derived_component "$path" "$rtype")
+            fi
+            # release-please normalizes node names by dropping the npm scope.
+            [ "$rtype" = "node" ] && comp="${comp#@*/}"
+            if [ -n "$comp" ] && [ "$with_comp" = "true" ]; then
+              expected="${comp}${sep}${v}${version}"
+            else
+              expected="${v}${version}"
+            fi
+            if tag_exists "$expected"; then
+              echo "Verified ${expected} is tagged."
+            else
+              echo "::error::${path} records ${version}, but tag ${expected} does not exist."
+              missing=1
+            fi
+          done <<< "$entries"
+
+          if [ "$missing" -ne 0 ]; then
+            echo ""
+            echo "A release PR bumped .release-please-manifest.json, but release-please"
+            echo "created no release for it and exited 0."
+            echo ""
+            echo "If this commit merged a release PR, the likeliest cause is a release"
+            echo "PR body edited into a shape release-please could not parse. In a"
+            echo "single-package repo the body must stay in the plain generated form,"
+            echo "with no '<details><summary>name: X.Y.Z</summary>' wrapper. To recover:"
+            echo "restore the body to the generated form, then re-run this workflow"
+            echo "(or push an empty commit to main)."
+            exit 1
           fi
 
   publish:
@@ -112,22 +264,22 @@ jobs:
       # rights. Without it the publish falls back to looking for a token
       # and fails with ENEEDAUTH, which reads like a missing credential.
       id-token: write
-    # Optional approval gate. Create an `npm-publish` environment with
-    # required reviewers, uncomment, and set the same environment name on
-    # the trusted publisher — npm matches it, so configuring it in only
-    # one of the two places fails the publish.
-    # environment: npm-publish
+    # Approval gate (standards v1): the `release` environment requires
+    # Morgan's approval before this job starts, so nothing reaches the
+    # registry without a human watching. .github/setup-github.sh creates
+    # it. Name the same environment on the npm trusted publisher.
+    #
+    # No caches anywhere in this job (standards v1): a poisoned cache must
+    # not reach a release. setup-node gets no `cache:` input.
+    environment: release
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Pinned, as in ci.yml and audit.yml. The action has no default: with no
-      # `version` here and no `packageManager` field in package.json it fails
-      # with "No pnpm version is specified" before installing anything.
-      - uses: pnpm/action-setup@v6
-        with:
-          version: 10
+      # No `version:`: the action reads package.json's `packageManager`.
+      # Passing both fails with "Multiple versions of pnpm specified".
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # npm's trusted publishing requires Node 22.14.0 or later.
           node-version: 22
@@ -137,9 +289,12 @@ jobs:
       # npm 10.x, which ignores OIDC entirely and fails looking for a
       # token. This is the step whose absence produces the confusing
       # "works locally, ENEEDAUTH in CI" failure.
+      #
+      # Pinned (standards v1), never @latest: the publishing toolchain
+      # changes only by a reviewed commit. Bump it deliberately.
       - name: Upgrade npm to a version that supports OIDC
         run: |
-          npm install -g npm@latest
+          npm install -g npm@11.21.3
           echo "npm $(npm --version) (trusted publishing needs >= 11.5.1)"
 
       # npm refuses to republish a version, so hitting that would fail at
