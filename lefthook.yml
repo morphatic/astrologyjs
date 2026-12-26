@@ -1,13 +1,23 @@
-# lefthook config for Morgan's standard project workflow.
+# lefthook config for Morgan's standard project workflow (standards v1).
 # Docs: https://lefthook.dev/
+#
+# These hooks are the local gates from AGENTS.md: they bind every agent
+# (Claude Code, Codex, ...) and every human, which a Claude-only hook can't.
+# Run every check locally so CI only confirms what is already known.
 #
 # Install lefthook (once per machine):  pnpm add -g lefthook
 # Activate in a repo (once):            lefthook install
 # The scaffold runs `lefthook install` automatically on `new-project`.
 #
-# Bypass a hook for a single commit (use sparingly, prefer fixing the cause):
-#   LEFTHOOK=0 git commit ...
-#   git commit --no-verify ...
+# Windows: lefthook's generated hooks can't find pnpm's shim on their own and
+# then SKIP SILENTLY ("Can't find lefthook in PATH", exit 0). Set LEFTHOOK_BIN
+# (see new-project-scaffold README, Prerequisites). Treat that message as a
+# broken gate.
+#
+# Skip one command for one run (say why in the PR):
+#   LEFTHOOK_EXCLUDE=tests git push ...
+# Bypassing all hooks (`--no-verify`, LEFTHOOK=0) is for emergencies only; CI
+# runs the same test-tamper check on every PR.
 
 pre-commit:
   parallel: true
@@ -15,12 +25,55 @@ pre-commit:
     no-commit-on-protected:
       run: .github/hooks/no-commit-on-protected.sh
 
+    # Formatting and linting on staged files only: fast, and it never fails
+    # on someone else's untouched file. Each command no-ops until the stack
+    # that provides its tool is bootstrapped.
+    cspell:
+      glob: "*"
+      run: test ! -f cspell.json || cspell --no-progress --no-summary --no-must-find-files {staged_files}
+    markdownlint:
+      glob: "*.md"
+      run: test ! -f .markdownlint.json || markdownlint {staged_files}
+    rustfmt:
+      glob: "*.rs"
+      run: test ! -f Cargo.toml || cargo fmt --all -- --check
+    prettier:
+      glob: "*.{ts,tsx,js,jsx,mjs,cjs,mts,cts,json,css,scss,yml,yaml}"
+      # Generated files prettier would reject; never hand-formatted.
+      exclude:
+        - "pnpm-lock.yaml"
+        - "**/pnpm-lock.yaml"
+        - "CHANGELOG.md"
+      run: test ! -x node_modules/.bin/prettier || pnpm exec prettier --check {staged_files}
+    ruff:
+      glob: "*.py"
+      run: test ! -f pyproject.toml || ! command -v uv >/dev/null || (uv run ruff check {staged_files} && uv run ruff format --check {staged_files})
+
+    # Ticked Definition-of-Done boxes must name their evidence in the same
+    # change (only the items this commit touches are checked).
+    dod-evidence:
+      # Every staged Markdown file: only Definition-of-Done sections are
+      # checked, wherever the specs live (plinth/, or docs/ in morphemeris).
+      glob: "*.md"
+      run: python3 .github/hooks/dod-evidence.py {staged_files}
+
 commit-msg:
   commands:
     conventional-commits:
       run: .github/hooks/conventional-commits.sh {1}
+    # Refuses added skips, deleted tests, changed tolerances and edited
+    # fixtures unless the commit message explains them with a
+    # `Test-Change: <why>` trailer. Runs here (not pre-commit) so it can read
+    # that trailer.
+    test-tamper:
+      run: python3 .github/hooks/test-tamper.py {1}
 
 pre-push:
   commands:
     no-push-to-protected:
       run: .github/hooks/no-push-to-protected.sh
+    docs-only-push:
+      use_stdin: true
+      run: .github/hooks/docs-only-push.sh
+    tests:
+      run: .github/hooks/run-tests.sh

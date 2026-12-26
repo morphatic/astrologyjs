@@ -962,7 +962,7 @@ Credits, not milliseconds, are this library's scarce resource. Latency is domina
 - **Unit tests** cover the domain model — aspects, midpoints, sign assignment, derivation — with no network access.
 - **Adapter tests** run against recorded Morphemeris responses covering the real wire format, including the high-latitude warning case and a sidereal response.
 - **Time resolution tests** are the largest suite, matching the risk in §5.
-- **Live API tests** read `MORPHEMERIS_API_KEY` from the environment and skip cleanly when it is absent. They never run in CI on pull requests. They run weekly against `main` in `.github/workflows/live.yml`, using the `MORPHEMERIS_API_KEY` repository secret, so a change on the server side surfaces within a week rather than whenever someone next runs the suite locally.
+- **Live API tests** read `MORPHEMERIS_API_KEY` from the environment and are gated on it with `describe.runIf(...)`, not a skip marker: an environment-gated test, the category `AGENTS.md` § Testing names as allowed. Without the key they no-op; the scheduled workflow fails outright if the key is missing. They never run in CI on pull requests. They run weekly against `main` in `.github/workflows/live.yml`, using the `MORPHEMERIS_API_KEY` repository secret, so a change on the server side surfaces within a week rather than whenever someone next runs the suite locally.
 - A test asserts that no error thrown by any code path contains a configured key.
 
 The 1.x specs in `src/*.spec.ts` are ported **critically**: each assertion is evaluated against correct behavior before being carried over. An assertion encoding 1.x behavior that contradicts this spec is discarded and the discrepancy noted.

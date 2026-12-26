@@ -1,0 +1,23 @@
+[
+  {"name": "bug", "color": "d73a4a", "description": "Something isn't working"},
+  {"name": "enhancement", "color": "a2eeef", "description": "New feature or request"},
+  {"name": "documentation", "color": "0075ca", "description": "Docs only"},
+  {"name": "test", "color": "1d76db", "description": "Test-suite changes, including test-audit removals"},
+  {"name": "security", "color": "b60205", "description": "Security advisories and fixes"},
+  {"name": "dependencies", "color": "0366d6", "description": "Dependency updates"},
+  {"name": "github-actions", "color": "000000", "description": "Workflow and action updates"},
+  {"name": "npm", "color": "cb3837", "description": "npm/pnpm dependency updates"},
+  {"name": "cargo", "color": "dea584", "description": "Cargo dependency updates"},
+  {"name": "pip", "color": "3572a5", "description": "Python dependency updates"},
+  {"name": "maintenance", "color": "fef2c0", "description": "Upkeep found by the maintenance digest: drift, cleanup, stale state"},
+  {"name": "priority:critical", "color": "b60205", "description": "Drop everything"},
+  {"name": "priority:high", "color": "d93f0b", "description": "Next up"},
+  {"name": "priority:medium", "color": "fbca04", "description": "Soon"},
+  {"name": "priority:low", "color": "c2e0c6", "description": "Eventually"},
+  {"name": "blocked", "color": "e99695", "description": "Blocked: name the blocker in the body as 'Blocked by owner/repo#N'"},
+  {"name": "cross-repo", "color": "c5def5", "description": "Needs or affects another repo in the ecosystem; link it"},
+  {"name": "NOT4AI", "color": "5319e7", "description": "Human-only: do not assign to or pick up with an AI agent"},
+  {"name": "review:external", "color": "6f42c1", "description": "Request external review (CodeRabbit / Greptile): level 2"},
+  {"name": "standards-sync", "color": "5319e7", "description": "Bring this repo's synced files in line with the ecosystem standards"},
+  {"name": "standards-v1", "color": "5319e7", "description": "Ecosystem standards v1 rollout (Dec 2026)"}
+]

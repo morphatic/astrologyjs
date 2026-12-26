@@ -13,3 +13,10 @@ pnpm-lock.yaml
 # tools authority over the same files — and Prettier renormalizes the tables and
 # pseudo-code alignment the NLSpec relies on for readability.
 *.md
+
+# Synced from new-project-scaffold (standards v1) and maintained upstream.
+# Reformatting them here would report as drift on every sync.
+.github/
+lefthook.yml
+.coderabbit.yaml
+.greptile/
