@@ -1,6 +1,6 @@
 {
   "name": "astrologyjs",
-  "version": "2.0.2",
+  "version": "3.0.0",
   "description": "An astrological charting library, backed by the Morphemeris ephemeris API.",
   "type": "module",
   "exports": {

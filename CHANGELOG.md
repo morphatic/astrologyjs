@@ -1,5 +1,21 @@
 # Change Log
 
+## [3.0.0](https://github.com/morphatic/astrologyjs/compare/v2.0.2...v3.0.0) (2026-12-27)
+
+
+### ⚠ BREAKING CHANGES
+
+* Node 20 is no longer supported. Node 22.12 or later is required. No code changes are needed. On Node 20, stay on astrologyjs@2.
+
+### Features
+
+* require Node 22.12 or later ([#58](https://github.com/morphatic/astrologyjs/issues/58)) ([67cbda2](https://github.com/morphatic/astrologyjs/commit/67cbda28b0a59d889ba16e3d5966803731d62041))
+
+
+### Bug Fixes
+
+* support loading the package with require ([67cbda2](https://github.com/morphatic/astrologyjs/commit/67cbda28b0a59d889ba16e3d5966803731d62041))
+
 ## [2.0.2](https://github.com/morphatic/astrologyjs/compare/v2.0.1...v2.0.2) (2026-08-16)
 
 
