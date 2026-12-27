@@ -49,7 +49,7 @@ Usage:
 This replaces the Claude-only `tdd-guard` hook with a git-level check that
 binds every agent and human, and extends it to cases 2-5.
 """
-# cspell:ignore xtest ulps rtol allclose adoc morphatic pytestmark vitest vite addopts norecursedirs testpaths bautotests ARCSEC basedpyright
+# cspell:ignore goldens xtest ulps rtol allclose adoc morphatic pytestmark vitest vite addopts norecursedirs testpaths bautotests ARCSEC basedpyright
 from __future__ import annotations
 
 import re
@@ -64,11 +64,12 @@ TEST_PATH = re.compile(
     r"|(^|/)test_[^/]+\.py$|_test\.(py|go|rs)$|_spec\.rb$"
     r"|\.(test|spec)\.[cm]?[jt]sx?$|\.feature$"
 )
-# A fixture is test DATA under a fixture-ish directory, or any snapshot file.
+# A fixture is test DATA under a fixture-ish directory, any snapshot file, or a
+# goldens.json (armilla's export digests).
 # Everything in such a directory counts, binary data included (swephrs's .se1
 # ephemeris files), except the README files and generator sources that live
 # alongside the data.
-FIXTURE_DIR = re.compile(r"(^|/)(fixtures?|testdata|test-data|__snapshots__|snapshots|golden)/|(^|/)tests?/data/")
+FIXTURE_DIR = re.compile(r"(^|/)(fixtures?|testdata|test-data|__snapshots__|snapshots|goldens?)/|(^|/)tests?/data/|(^|/)goldens?\.json$")
 NOT_FIXTURE = re.compile(
     r"\.(md|markdown|rst|adoc|py|rs|[cm]?[jt]sx?|go|rb|java|kt|kts|scala|groovy|sh|bash|ps1|c|h|cc|cpp|hpp)$"
     r"|(^|/)(README|LICENSE|NOTICE)[^/]*$|(^|/)\.gitattributes$|(^|/)\.gitignore$",
@@ -203,48 +204,62 @@ def is_test_file(path: str) -> bool:
     return bool(TEST_PATH.search(path)) or path.endswith(".rs")
 
 
+def rust_code(source: str) -> str:
+    """The source with its strings, char literals and comments blanked out, so
+    a brace, quote or attribute inside one can't be taken for code. Newlines
+    stay, so line numbers don't move."""
+    out: list[str] = []
+    pos = 0
+    while m := RUST_LITERAL.search(source, pos):
+        end = m.end()
+        if m.group() == "/*":  # block comments nest
+            depth = 1
+            while depth and (c := BLOCK_COMMENT_EDGE.search(source, end)):
+                depth += 1 if c.group() == "/*" else -1
+                end = c.end()
+            if depth:
+                end = len(source)
+        elif m.group("hashes") is not None:  # a raw string has no escapes
+            close = '"' + m.group("hashes")
+            at = source.find(close, end)
+            end = len(source) if at < 0 else at + len(close)
+        out += [source[pos : m.start()], re.sub(r"[^\n]", " ", source[m.start() : end])]
+        pos = end
+    return "".join(out) + source[pos:]
+
+
+def closing(code: str, start: int, opener: str, closer: str) -> int:
+    """The index of the bracket that closes the one at `start`, or the end."""
+    depth = 0
+    for i in range(start, len(code)):
+        if code[i] == opener:
+            depth += 1
+        elif code[i] == closer:
+            depth -= 1
+            if depth == 0:
+                return i
+    return len(code)
+
+
 def rust_test_lines(source: str) -> set[int]:
     """1-based numbers of the lines inside `#[cfg(test)] mod x { ... }`.
 
-    A module ends at the first `}` indented like its `mod` line (rustfmt's
-    layout), not at the end of the file: armilla and morphemeris both have
-    domain code after a test module. Raw strings are skipped, since a JSON
-    literal can hold a `}` in column 0. With no such `}`, it runs to the end.
+    A module ends at its matching `}`, not at the end of the file: armilla and
+    morphemeris both have domain code after a test module. Without one, it
+    runs to the end.
     """
-    lines = source.split("\n")
+    code = rust_code(source)
     inside: set[int] = set()
-    armed = False  # seen #[cfg(test)], waiting for the item it applies to
-    close: str | None = None  # the line that ends the current module
-    raw_end: str | None = None  # the delimiter that ends an open raw string
-    for n, line in enumerate(lines, 1):
-        if close is not None:
-            inside.add(n)
-        if raw_end is not None:
-            if raw_end not in line:
-                continue
-            line = line.split(raw_end, 1)[1]
-            raw_end = None
-        elif close is not None and line.rstrip() == close:
-            close = None
-            continue
-        if not line.lstrip().startswith("//"):
-            for m in RAW_STRING.finditer(line):
-                if m.group(2) is None:
-                    raw_end = '"' + m.group(1)
-        if close is not None:
-            continue
-        if CFG_TEST.match(line):
-            armed = True
-            line = CFG_TEST.sub("", line, count=1)
-        if not armed:
-            continue
-        if m := RUST_MOD.match(line):
-            armed = False
-            inside.add(n)
-            if not line.rstrip().endswith("}"):  # not a one-line module
-                close = re.match(r"\s*", lines[n - 1]).group() + "}"
-        elif line.strip() and not line.lstrip().startswith(("#[", "//")):
-            armed = False  # the attribute was on a fn, a use, ...
+    for m in CFG_TEST.finditer(code):
+        pos = m.end()
+        while attr := RUST_ATTR.match(code, pos):  # more attributes before `mod`
+            pos = closing(code, attr.end() - 1, "[", "]") + 1
+        mod = RUST_MOD.match(code, pos)
+        if not mod:
+            continue  # the attribute was on a fn, a use, a `mod x;` ...
+        end = closing(code, mod.end() - 1, "{", "}")
+        first = code.count("\n", 0, mod.start("item")) + 1
+        inside.update(range(first, code.count("\n", 0, end) + 2))
     return inside
 
 
@@ -427,9 +442,15 @@ def assertion_changes(path: str, hunks: list[tuple[list[str], list[str]]]) -> li
 
 
 # Finding Rust's test modules and the diff lines that fall inside them.
-CFG_TEST = re.compile(r"\s*#\[cfg\(\s*(?:test|all\(\s*test\s*,.*\))\s*\)\]")
-RUST_MOD = re.compile(r"\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*\{")
-RAW_STRING = re.compile(r'\bb?r(#*)"(?:.*?("\1))?')
+CFG_TEST = re.compile(r"#\[cfg\(\s*(?:test|all\(\s*test\s*,[^\]]*\))\s*\)\]")
+RUST_ATTR = re.compile(r"\s*#\[")
+RUST_MOD = re.compile(r"\s*(?P<item>(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*\{)")
+# Ordinary strings are matched whole, so a quote that ends one (`"r"`) is never
+# read as the start of a raw string. A lifetime ('a) has no closing quote.
+RUST_LITERAL = re.compile(
+    r"""//[^\n]*|/\*|\b[bc]?r(?P<hashes>\#*)"|"(?:\\.|[^"\\])*"|'(?:\\(?:u\{[^}]*\}|x..|.)|[^'\\\n])'""", re.S
+)
+BLOCK_COMMENT_EDGE = re.compile(r"/\*|\*/")
 BLOBS = re.compile(r"index ([0-9a-f]+)\.\.([0-9a-f]+)")
 HUNK = re.compile(r"@@ -(\d+)(?:,\d+)? \+(\d+)")
 
