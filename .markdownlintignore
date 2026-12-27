@@ -20,6 +20,13 @@ CHANGELOG.md
 docs/api/
 coverage/
 
+# --- Agent prompts ------------------------------------------------------
+#
+# Slash commands synced from new-project-scaffold: prompts, not documents, so
+# they start with an instruction rather than a heading (MD041). CI's globs
+# skip .claude/, but the pre-commit hook lints every staged file by name.
+.claude/commands/
+
 # --- Agent-facing templates --------------------------------------------
 #
 # plinth/ ships NLSpec scaffolds whose table of contents links to

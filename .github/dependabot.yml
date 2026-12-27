@@ -8,14 +8,19 @@ version: 2
 # sweep. Security advisories are exempt from the schedule — Dependabot
 # opens those PRs immediately regardless.
 #
-# Two groups per ecosystem, for ALL dependency types (runtime + dev). A
-# dependency goes into the first group it matches, so keep them in this order:
+# Two groups per ecosystem, for ALL dependency types (runtime + dev):
 #   *-minor-and-patch  compatible updates.
-#   *-breaking         everything else: majors, and breaking 0.x updates
-#                      (0.22 -> 0.23), which Dependabot also keeps out of the
-#                      first group. One PR each meant a dozen CI runs at once,
-#                      and every merge left the others behind the base branch
+#   *-breaking         majors. One PR each meant a dozen CI runs at once, and
+#                      every merge left the others behind the base branch
 #                      (morphatic/new-project-scaffold#44).
+# BOTH groups need `update-types`. Without it on the second, Dependabot gives
+# every dependency to the first group, and each major still gets its own PR
+# (morphatic/new-project-scaffold#55).
+#
+# A breaking 0.x update (0.22 -> 0.23) counts as a major for cargo, so it goes
+# into cargo-breaking. For npm, uv and GitHub Actions it counts as a minor and
+# goes into *-minor-and-patch. An update whose versions aren't semver fits
+# neither group and gets its own PR.
 #
 # Green PRs auto-merge via dependabot-auto-merge.yml unless they contain a
 # major: it reads the highest update level in the PR, and calls a breaking
@@ -83,6 +88,8 @@ updates:
       actions-breaking:
         patterns:
           - "*"
+        update-types:
+          - major
     # Uncomment if dtolnay/rust-toolchain is pinned to a Rust version
     # (`@<sha> # 1.98.0`): that ref is the toolchain, not a release of the
     # action. Bump it together with rust-toolchain.toml.
@@ -118,6 +125,8 @@ updates:
       npm-breaking:
         patterns:
           - "*"
+        update-types:
+          - major
     # Held on 6: typescript-eslint refuses to load TypeScript 7, so lint can't
     # start (coding-standards-typescript.md). Unpin when `pnpm lint` passes
     # with 7 installed. typescript-eslint/typescript-eslint#10940
@@ -155,6 +164,8 @@ updates:
   #     cargo-breaking:
   #       patterns:
   #         - "*"
+  #       update-types:
+  #         - major
 
   # uv keeps pyproject.toml and uv.lock in step. Not `pip`: that updater
   # doesn't cover uv, so uv.lock would go stale and `uv sync --locked` fail.
@@ -181,3 +192,5 @@ updates:
   #     uv-breaking:
   #       patterns:
   #         - "*"
+  #       update-types:
+  #         - major

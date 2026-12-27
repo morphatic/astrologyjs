@@ -6,8 +6,9 @@
 # again whenever the standards change: every step is idempotent.
 #
 # What it does:
-#   - Sets merge strategy: squash-only, auto-delete head branches, allow
-#     auto-merge (Dependabot's green patch/minor PRs; see
+#   - Sets merge strategy: squash-only (two-tier repos also keep merge commits,
+#     for promotions to main), auto-delete head branches, allow auto-merge
+#     (Dependabot's green patch/minor PRs; see
 #     .github/workflows/dependabot-auto-merge.yml)
 #   - Creates the standard label set from .github/labels.json
 #   - Supply chain (standards v1, morphatic/new-project-scaffold#9):
@@ -33,13 +34,22 @@
 #   - For trunk-only repos (--trunk-only): sets default branch to main, protects
 #     main only. Stops before changing anything if the current default branch
 #     has commits main lacks
-#   - Branch protection requires:
+#   - Protected branches require:
 #       - PR merge (no direct pushes)
 #       - Status check "CI (required check)" passing
-#       - Linear history (no merge commits)
-#       - Up-to-date branch before merge
 #       - No force pushes, no deletions
-#       - Admins included (prevents `--admin` bypass)
+#       - No exceptions for admins (prevents `--admin` bypass)
+#       - `main` in a trunk-only repo and `develop`: squash merges, linear
+#         history, and an up-to-date branch before merge
+#       - `main` in a two-tier repo: MERGE COMMITS only, and neither of the
+#         other two. A squashed promotion never becomes part of develop's
+#         history, so the next one conflicts; and a promotion's merge commit is
+#         never in develop, so "up to date" would block every later one (#56)
+#   Trunk-only repos use classic branch protection. Two-tier repos use rulesets
+#   ("Protect main", "Protect develop"), the only kind that can set the merge
+#   method per branch. An existing ruleset of that name is replaced, bypass list
+#   included, and a branch's classic protection is removed once its ruleset is
+#   active, because both would apply.
 #
 # Prereqs:
 #   - gh CLI authenticated (`gh auth status`)
@@ -155,6 +165,12 @@ if [[ $LABELS_ONLY -eq 1 ]]; then
   exit 0
 fi
 
+# branch_exists: returns 0 if the named branch exists on the remote.
+branch_exists() {
+  local branch="$1"
+  gh api "repos/$OWNER_REPO/branches/$branch" >/dev/null 2>&1
+}
+
 # Trunk-only means `main` is the default branch: release-please, Dependabot and
 # scheduled workflows all follow the default, so a leftover `develop` would
 # keep them. Runs before anything is changed, because the step below turns
@@ -162,10 +178,26 @@ fi
 if [[ $TRUNK_ONLY -eq 1 ]]; then
   default_branch=$(gh repo view "$OWNER_REPO" --json defaultBranchRef -q .defaultBranchRef.name | tr -d '\r')
   if [[ -n "$default_branch" && "$default_branch" != "main" ]]; then
-    ahead=$(gh api "repos/$OWNER_REPO/compare/main...$default_branch" --jq .ahead_by 2>/dev/null | tr -d '\r') || ahead=""
+    # stdout and stderr stay apart: on an HTTP error gh prints the response
+    # body to stdout, which is not a commit count (#54).
+    compare_err=$(mktemp)
+    if ! ahead=$(gh api "repos/$OWNER_REPO/compare/main...$default_branch" --jq .ahead_by 2>"$compare_err"); then
+      echo "✗ --trunk-only: couldn't compare the default branch '$default_branch' with main. Nothing was changed." >&2
+      main_err=$(gh api "repos/$OWNER_REPO/branches/main" 2>&1 >/dev/null) || true
+      if grep -q "HTTP 404" <<<"$main_err"; then
+        echo "  $OWNER_REPO has no 'main' branch. Create it from '$default_branch' (or rename that" >&2
+        echo "  branch to main), then re-run this script." >&2
+      else
+        sed 's/^/  /' "$compare_err" >&2
+      fi
+      rm -f "$compare_err"
+      exit 1
+    fi
+    rm -f "$compare_err"
+    ahead=$(tr -d '\r' <<<"$ahead")
     if [[ "$ahead" != "0" ]]; then
       echo "✗ --trunk-only, but the default branch is '$default_branch' and main doesn't contain" >&2
-      echo "  all of it (${ahead:-unknown number of} commits missing). Nothing was changed." >&2
+      echo "  all of it ($ahead commits missing). Nothing was changed." >&2
       echo "  First merge '$default_branch' into main with a MERGE COMMIT, not a squash: a squash" >&2
       echo "  leaves the release tags outside main's history and confuses release-please." >&2
       echo "  Then re-run this script. Full order: /standards-sync, \"Moving to trunk-only\"." >&2
@@ -176,10 +208,17 @@ if [[ $TRUNK_ONLY -eq 1 ]]; then
   fi
 fi
 
-echo "→ Setting merge strategy: squash-only, auto-delete head branches, allow auto-merge ..."
+if [[ $TRUNK_ONLY -eq 1 ]]; then
+  MERGE_COMMITS=false
+  echo "→ Setting merge strategy: squash-only, auto-delete head branches, allow auto-merge ..."
+else
+  # The rulesets below decide which branch takes which.
+  MERGE_COMMITS=true
+  echo "→ Setting merge strategy: squash, plus merge commits for promotions to main; auto-delete head branches, allow auto-merge ..."
+fi
 run gh repo edit "$OWNER_REPO" \
   --enable-squash-merge \
-  --enable-merge-commit=false \
+  --enable-merge-commit=$MERGE_COMMITS \
   --enable-rebase-merge=false \
   --delete-branch-on-merge
 try "allow auto-merge (Dependabot's green patch/minor PRs)" \
@@ -273,6 +312,7 @@ TAG_RULESET='{
     { "type": "update", "parameters": { "update_allows_fetch_and_merge": false } }
   ]
 }'
+RULESETS_READ=1
 if rulesets_json=$(gh api "repos/$OWNER_REPO/rulesets" 2>/dev/null); then
   existing_ruleset=$(jq -r '.[] | select(.name == "Protect release tags") | .id' <<<"$rulesets_json" | head -n1 | tr -d '\r')
   if [[ -n "$existing_ruleset" ]]; then
@@ -281,6 +321,8 @@ if rulesets_json=$(gh api "repos/$OWNER_REPO/rulesets" 2>/dev/null); then
     BODY="$TAG_RULESET" try "tag ruleset (created)" gh api --method POST "repos/$OWNER_REPO/rulesets" --input - <<<"$TAG_RULESET"
   fi
 else
+  RULESETS_READ=0
+  rulesets_json='[]'  # on an error, gh prints the response body to stdout
   echo "  ⚠ tag ruleset: rulesets aren't available for this repo (plan or permissions); skipped." >&2
 fi
 
@@ -316,13 +358,7 @@ else
   echo "    feature there). Check the cost before enabling it (standards v1)."
 fi
 
-# branch_exists: returns 0 if the named branch exists on the remote.
-branch_exists() {
-  local branch="$1"
-  gh api "repos/$OWNER_REPO/branches/$branch" >/dev/null 2>&1
-}
-
-# protect_branch: applies the standard protection ruleset to a branch.
+# protect_branch: applies classic branch protection (trunk-only repos).
 # On Free-plan private repos the GitHub API returns 403 with a clear
 # "Upgrade to GitHub Pro" message; the script surfaces that and keeps going
 # so merge-strategy config is still applied.
@@ -375,8 +411,102 @@ EOF
   fi
 }
 
+# branch_ruleset <branch> <merge|squash>: the ruleset body. `squash` branches
+# also need a linear history and an up-to-date PR; see the header for why a
+# `merge` branch can't have either.
+branch_ruleset() {
+  jq -n --arg branch "$1" --arg method "$2" '
+    ($method == "squash") as $squash
+    | {
+        name: "Protect \($branch)",
+        target: "branch",
+        enforcement: "active",
+        bypass_actors: [],
+        conditions: { ref_name: { include: ["refs/heads/\($branch)"], exclude: [] } },
+        rules: ([
+          { type: "deletion" },
+          { type: "non_fast_forward" },
+          { type: "pull_request", parameters: {
+              required_approving_review_count: 0,
+              dismiss_stale_reviews_on_push: true,
+              require_code_owner_review: false,
+              require_last_push_approval: false,
+              required_review_thread_resolution: false,
+              allowed_merge_methods: [$method] } },
+          { type: "required_status_checks", parameters: {
+              strict_required_status_checks_policy: $squash,
+              do_not_enforce_on_create: false,
+              required_status_checks: [{ context: "CI (required check)" }] } }
+        ] + (if $squash then [{ type: "required_linear_history" }] else [] end))
+      }'
+}
+
+ruleset_id() {
+  jq -r --arg name "Protect $1" '.[] | select(.name == $name and .target == "branch") | .id' \
+    <<<"${rulesets_json:-[]}" | head -n1 | tr -d '\r'
+}
+
+# apply_ruleset <branch> <merge|squash>: create or replace the branch's
+# ruleset. Returns non-zero if it isn't active afterwards.
+apply_ruleset() {
+  local branch="$1" body id err
+  body=$(branch_ruleset "$1" "$2")
+  id=$(ruleset_id "$branch")
+  local call=(gh api --method POST "repos/$OWNER_REPO/rulesets" --input -)
+  if [[ -n "$id" ]]; then
+    call=(gh api --method PUT "repos/$OWNER_REPO/rulesets/$id" --input -)
+    local bypass
+    bypass=$(gh api "repos/$OWNER_REPO/rulesets/$id" --jq '.bypass_actors | length' 2>/dev/null | tr -d '\r' || true)
+    [[ "$bypass" =~ ^[1-9] ]] && echo "  - 'Protect $branch' lets $bypass actor(s) bypass it; the standard allows none, so that is removed."
+  fi
+  if [[ $DRY_RUN -eq 1 ]]; then
+    echo "  [dry-run] ${call[*]}"
+    sed 's/^/      /' <<<"$body"
+    return 0
+  fi
+  if err=$("${call[@]}" 2>&1 >/dev/null <<<"$body"); then
+    echo "  ✓ $branch protected by ruleset 'Protect $branch' ($2 only)."
+  else
+    echo "  ✗ ruleset 'Protect $branch' not applied: $(tail -n1 <<<"$err")" >&2
+    return 1
+  fi
+}
+
+# protect_two_tier <branch> <merge|squash>: the ruleset, then the classic
+# protection goes. Never the other way round: a branch must not be left with
+# neither.
+protect_two_tier() {
+  local branch="$1"
+  if ! branch_exists "$branch"; then
+    echo "  ⚠ Branch '$branch' does not exist on remote yet. Push it first, then re-run this script."
+    return 0
+  fi
+  echo "→ Protecting $branch ..."
+  if ! apply_ruleset "$branch" "$2"; then
+    echo "    Its classic branch protection, if any, was left as it was. Rulesets on a private" >&2
+    echo "    repo require GitHub Pro or Team." >&2
+    return 0
+  fi
+  local err
+  if err=$(gh api "repos/$OWNER_REPO/branches/$branch/protection" 2>&1 >/dev/null); then
+    try "$branch: classic branch protection removed (the ruleset replaces it)" \
+      gh api --method DELETE "repos/$OWNER_REPO/branches/$branch/protection"
+  elif ! grep -q "HTTP 404" <<<"$err"; then
+    echo "  ⚠ $branch: couldn't read its classic protection — $(tail -n1 <<<"$err")" >&2
+    echo "    If it has any, both now apply and PRs can't merge. Re-run this script." >&2
+  fi
+}
+
 if [[ $TRUNK_ONLY -eq 1 ]]; then
   protect_branch main
+  # A repo that was two-tier has a ruleset allowing only merge commits, which
+  # are now off: no PR could merge.
+  if [[ $RULESETS_READ -eq 0 ]]; then
+    echo "  ⚠ couldn't check for a 'Protect main' ruleset. If this repo was two-tier, it still allows" >&2
+    echo "    merge commits only and no PR can merge: re-run this script." >&2
+  elif [[ -n "$(ruleset_id main)" ]]; then
+    apply_ruleset main squash || true
+  fi
 else
   if branch_exists develop; then
     echo "→ Setting default branch to develop ..."
@@ -384,8 +514,8 @@ else
   else
     echo "  ⚠ 'develop' branch not yet on remote. Push it, then re-run to set it as default."
   fi
-  protect_branch main
-  protect_branch develop
+  protect_two_tier main merge
+  protect_two_tier develop squash
 fi
 
 echo ""
@@ -393,8 +523,15 @@ echo "Done."
 echo ""
 echo "Notes:"
 echo "  - 'CI (required check)' is the aggregate gate in .github/workflows/ci.yml."
-echo "    If you rename that job, update branch protection to match."
+echo "    If you rename that job, update this script to match and re-run it."
 echo "  - The 'Protect release tags' ruleset has no bypass list: to fix a bad tag, set"
 echo "    its enforcement to disabled in Settings -> Rules, fix the tag, then re-enable."
-echo "  - enforce_admins=true means YOU can't bypass these rules either."
-echo "    To disable temporarily: gh api -X DELETE repos/$OWNER_REPO/branches/<branch>/protection/enforce_admins"
+if [[ $TRUNK_ONLY -eq 1 ]]; then
+  echo "  - enforce_admins=true means YOU can't bypass these rules either."
+  echo "    To disable temporarily: gh api -X DELETE repos/$OWNER_REPO/branches/<branch>/protection/enforce_admins"
+else
+  echo "  - Merge feature PRs into develop with a squash. Merge develop -> main, and release-please's"
+  echo "    PRs, with a merge commit: gh pr merge <num> --merge"
+  echo "  - The branch rulesets have no bypass list, so YOU can't bypass them either. To lift one"
+  echo "    temporarily, set its enforcement to disabled in Settings -> Rules."
+fi

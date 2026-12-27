@@ -1,6 +1,6 @@
 # AGENTS.md — Morgan's ecosystem working contract
 
-<!-- standards: v2.1.0 — synced from morphatic/new-project-scaffold templates/AGENTS.md. Everything above the project-section marker at the end is shared: don't edit it here; change the template and sync, or record a project-specific exception in plinth/deviations.md. Below the marker is this project's own. -->
+<!-- standards: v3.0.0 — synced from morphatic/new-project-scaffold templates/AGENTS.md. Everything above the project-section marker at the end is shared: don't edit it here; change the template and sync, or record a project-specific exception in plinth/deviations.md. Below the marker is this project's own. -->
 
 This file is what every agent (Claude Code, Codex, any other) loads in every session in Morgan's repos. It has two parts. The shared contract, everything above the project-section marker at the end, is identical in every repo. Below the marker, **This project** holds what is specific to this repo: what it is, its branching model, its test command and coverage floor, decisions already made. `CLAUDE.md` contains only `@AGENTS.md`, so Claude Code and every other agent see the same facts. Any deliberate exception to the shared contract lives in `plinth/deviations.md`; where it and this file disagree, the deviation wins for this repo.
 
@@ -11,6 +11,7 @@ Source of truth: [morphatic/new-project-scaffold#9](https://github.com/morphatic
 ## Principles
 
 - **Morgan's attention is the bottleneck.** Uniform rules across repos mean nothing per-project to remember. Don't invent per-repo conventions; propose a deviation instead.
+- **Settled rules stay settled.** Before proposing to change a shared rule, search [new-project-scaffold's issues](https://github.com/morphatic/new-project-scaffold/issues?q=is%3Aissue), closed ones included. If it was already decided, follow the decision. Raise it again only with new evidence, meaning something that went wrong and that the decision didn't consider: link the old decision and say what is new.
 - **Pragmatism and efficiency.** CI minutes and waiting cost money. Tools are kept only while they are the most efficient option.
 - **Tests are the specification.** Strict TDD/BDD, with meaningful tests (see Testing).
 - **A green signal is not evidence the thing happened.** After a merge, release or publish, check that the tag, the package version and the closed issues actually exist.
@@ -49,7 +50,7 @@ Source of truth: [morphatic/new-project-scaffold#9](https://github.com/morphatic
 
 - **Branching by project type:** libraries and packages are trunk-only on `main`; deployed apps use `main` + `develop`. This repo's model is in **This project** below.
 - **Never commit or push to `main` or `develop`.** Use `feat/`, `fix/`, `chore/`, `docs/`, `refactor/`, `test/`, `perf/`, `ci/`, `build/` branches. lefthook blocks both locally; branch protection blocks them on GitHub.
-- **Squash merges only**, everywhere, including `develop` → `main` promotion PRs. The squash title and body are what release-please reads: give them real care.
+- **Squash-merge every PR, except into `main` in a repo with `develop`.** There, `develop` → `main` promotions and release-please's PRs are **merge commits** (`gh pr merge <num> --merge`): a squashed promotion never becomes part of `develop`'s history, so the next one conflicts. Rulesets enforce the method per branch. After a promotion, merge its release PR before anything else goes into `develop`: release-please skips changes merged in between. release-please reads each squashed PR's title and body: give them real care.
 - **Conventional Commits**, enforced by the commit-msg hook. Pick the semver marker (including `!`) yourself and state why in one line. Make small commits at each green TDD step.
 - **Never use `--admin` or otherwise bypass branch protection.**
 - **CI costs money:**
@@ -62,7 +63,7 @@ Source of truth: [morphatic/new-project-scaffold#9](https://github.com/morphatic
 ## Dependencies and supply chain
 
 - **A release must be 3 days old before it is installed:** Dependabot `cooldown`, pnpm `minimum-release-age=4320`, and the cargo / uv equivalent where one exists. Security fixes are exempt, as reviewed, explicit exceptions.
-- **Dependabot:** at most two PRs per ecosystem in a round: compatible updates, and breaking ones. Green patch/minor PRs auto-merge; a PR with a major in it waits for Morgan. Failing ones are consolidated into one or two PRs rather than fixed one by one. Hold a release until a Dependabot round is done.
+- **Dependabot:** two grouped PRs per ecosystem in a round: compatible updates, and majors. Green patch/minor PRs auto-merge, breaking `0.x` updates included: the test suite decides, not the version number. A PR with a major in it waits for Morgan (Dependabot groups cargo's breaking `0.x` updates with the majors). If a green update breaks something anyway, add the test that would have caught it, or `ignore` that package. The rule itself stays (new-project-scaffold#45, #59). Failing ones are consolidated into one or two PRs rather than fixed one by one. Hold a release until a Dependabot round is done.
 - **Actions are pinned to commit SHAs** with a `# vX.Y.Z` comment (`tools/pin_actions.py` in new-project-scaffold). The default `GITHUB_TOKEN` is read-only; jobs ask for more on the job.
 - **Never interpolate `${{ ... }}` into a `run:` script** (#9 requires it for user-controlled values; the templates apply it to every value, which is simpler to check). Pass values through `env:`.
 - **Release tags are protected by rulesets;** where the repo's plan allows it, production deploys and npm releases also wait on an approval environment. **On a private repo they don't:** GitHub offers required reviewers there only on Enterprise plans, so a job that names the environment runs straight away. Approving the release PR (or the promotion to `main`) is then the only gate, so review it as the release itself.
