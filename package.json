@@ -18,7 +18,7 @@
     "LICENSE"
   ],
   "engines": {
-    "node": ">=20.19"
+    "node": ">=22.12"
   },
   "repository": {
     "type": "git",
@@ -48,7 +48,7 @@
   "devDependencies": {
     "@cucumber/cucumber": "^13.3.0",
     "@eslint/js": "^10.0.1",
-    "@tsconfig/node20": "^20.1.11",
+    "@tsconfig/node22": "^22.0.8",
     "@tsconfig/strictest": "^2.0.9",
     "@types/node": "^26.6.12",
     "@types/tz-lookup": "^6.1.2",
@@ -57,7 +57,7 @@
     "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
     "eslint-config-prettier": "^10.2.0",
-    "fast-check": "^4.11.1",
+    "fast-check": "^5.0.1",
     "playwright": "^1.66.1",
     "prettier": "^3.10.3",
     "temporal-polyfill": "^1.0.9",

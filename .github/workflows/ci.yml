@@ -238,9 +238,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 20 is the `engines` floor (require(esm) landed in 20.19); the
-        # others are current. A library that declares a floor must test it.
-        node: [20, 22, 24]
+        # Every Node line that still gets security fixes. 22 is the `engines`
+        # floor's line (22.12: require(esm)); this runs its latest release,
+        # because the dev tools need a newer 22 than the library does.
+        node: [22, 24, 26]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -256,11 +257,7 @@ jobs:
       # The unit suite with the coverage floor (thresholds in
       # vitest.config.ts; standards v1: every repo has one, only raised).
       - run: pnpm test:coverage
-      # @cucumber/cucumber@13 requires Node 22+, but the library's `engines`
-      # floor is 20.19 and the unit suite must keep covering it. The BDD runner
-      # is a dev tool, not a runtime constraint, so it runs where it can.
       - run: pnpm test:bdd
-        if: matrix.node != '20'
       # Build the API reference so a toolchain change can't break it
       # unnoticed (as a dependency override once did). `pnpm run docs`, not
       # `pnpm docs`: the latter is a pnpm built-in that opens the package's

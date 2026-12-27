@@ -178,16 +178,18 @@ the approval ritual, the legacy publish — is in
   without a key locally and in PR CI; `live.yml` fails outright if the secret is missing, so the
   weekly run can never be a green no-op.
 - **Gherkin:** `features/` holds BDD scenarios for consumer-visible behavior, run with
-  cucumber-js on Node 22+. The standard says libraries have no Gherkin; see `plinth/deviations.md`.
+  cucumber-js. The standard says libraries have no Gherkin; see `plinth/deviations.md`.
 - The 2016 jasmine specs (`src/*.spec.ts`) are gone: removed when the TypeScript toolchain was
   bootstrapped (`aec71d3`). They were never wired to a runner; the vitest suites in
   `src/**/*.test.ts` and `test/` replace them. Recover them from git history if needed.
 
 ### Decisions and working notes
 
-- **ESM-only.** 2.x ships no CJS build. Node 20.19+/22.12+ support `require(esm)`, and dropping CJS
-  avoids the dual-package hazard on a class-based domain model. CI tests Node 20, 22 and 24, because
-  `engines` declares a floor of 20.19.
+- **ESM-only.** There is no CJS build. Every supported Node has `require(esm)`, and dropping CJS
+  avoids the dual-package hazard on a class-based domain model.
+- **Supported Node versions are the ones that still get security fixes.** The `engines` floor is
+  22.12, and CI tests Node 22, 24 and 26. Dropping a dead Node line is a major version (spec §1.6
+  versioning rules). Older majors stay on npm and get no further work. Node 22 dies in April 2027.
 - **Callers supply their own Morphemeris API key.** No shipped shared key, no free proxy: both
   recreate the failure being fixed. See spec §4 and §11.
 - **Local computation stays local.** Morphemeris provides ephemeris and houses; aspects, synastry,

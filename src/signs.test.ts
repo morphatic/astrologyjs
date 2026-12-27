@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { SIGNS, normalizeLongitude, signDegree, signOf } from './signs.js';
@@ -12,8 +12,8 @@ describe('normalizeLongitude', () => {
     expect(normalizeLongitude(-370)).toBe(350);
   });
 
-  it('always lands in [0, 360) for any finite input', () => {
-    fc.assert(
+  it('always lands in [0, 360) for any finite input', async () => {
+    await fc.assert(
       fc.property(fc.double({ min: -100_000, max: 100_000, noNaN: true }), (x) => {
         const n = normalizeLongitude(x);
         return n >= 0 && n < 360;
@@ -52,8 +52,8 @@ describe('signDegree', () => {
     expect(signDegree(328.9288483757996)).toBeCloseTo(28.9288483757996, 9);
   });
 
-  it('always lands in [0, 30) for any finite input', () => {
-    fc.assert(
+  it('always lands in [0, 30) for any finite input', async () => {
+    await fc.assert(
       fc.property(fc.double({ min: -100_000, max: 100_000, noNaN: true }), (x) => {
         const d = signDegree(x);
         return d >= 0 && d < 30;
@@ -61,8 +61,8 @@ describe('signDegree', () => {
     );
   });
 
-  it('reconstructs the longitude when combined with the sign index', () => {
-    fc.assert(
+  it('reconstructs the longitude when combined with the sign index', async () => {
+    await fc.assert(
       fc.property(fc.double({ min: 0, max: 359.999999, noNaN: true }), (lon) => {
         const index = SIGNS.indexOf(signOf(lon));
         return Math.abs(index * 30 + signDegree(lon) - lon) < 1e-9;

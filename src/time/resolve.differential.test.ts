@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { Temporal } from 'temporal-polyfill';
 import { describe, expect, it } from 'vitest';
 
@@ -162,8 +162,8 @@ describe('agreement with temporal-polyfill', () => {
     }
   });
 
-  it('agrees on arbitrary dates across a range of zones', () => {
-    fc.assert(
+  it('agrees on arbitrary dates across a range of zones', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1900, max: 2100 }),
         fc.integer({ min: 1, max: 12 }),
@@ -183,8 +183,8 @@ describe('agreement with temporal-polyfill', () => {
     );
   });
 
-  it('agrees around DST transitions specifically, where disagreement is likeliest', () => {
-    fc.assert(
+  it('agrees around DST transitions specifically, where disagreement is likeliest', async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(
           '2024-03-10',
