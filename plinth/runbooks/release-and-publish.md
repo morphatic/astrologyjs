@@ -136,10 +136,10 @@ that is ESM-only, changes `Aspect.orb` semantics, and removes `Planet.symbol` an
 constructor. Anyone on `^1.3.1` would have been upgraded into a rewrite without warning.
 
 The root cause was that `.github/setup-github.sh` had not been run, so squash-only merging was not
-enforced at the repo level and PR #9 landed as a merge commit. With squash merging the PR title
-becomes the commit subject and the `!` survives. **This is fixed** — see below — so the specific
-trap that produced it is closed, but the habits below still matter because a wrong version is only
-free to fix before the release PR is merged.
+enforced at the repo level and PR #9 landed as a merge commit. Two settings close that trap, and the
+script applies both: squash-only merging, and taking the squash commit's subject from the PR title
+(see below). The habits below still matter, because a wrong version is only free to fix before the
+release PR is merged.
 
 Two habits that prevent a repeat:
 
@@ -227,14 +227,13 @@ Three things that were verified rather than assumed, so nobody has to re-derive 
   need an interactive login, so they stay manual.
 
 Two consequences of the 2026-12-26 standards sync for any future tombstone publish (not yet
-exercised):
+exercised; only the first still needs work):
 
 - **The trusted publisher's environment applies to both branches.** Once npmjs.com names
   `release`, the `legacy/1.x` publish job needs `environment: release` too, or npm rejects it.
-- **SHA-pinning enforcement is repo-wide.** `setup-github.sh` turns it on after checking only the
-  current checkout, but `legacy/1.x`'s workflows use tag refs (`actions/checkout@v7`). Pin them
-  (`tools/pin_actions.py` in new-project-scaffold) before running that workflow, or it fails at
-  startup.
+- **SHA-pinning enforcement is repo-wide**, so it covers `legacy/1.x` too. That branch's workflows
+  are already pinned. Keep them that way: a workflow that uses a tag ref (`actions/checkout@v7`)
+  fails at startup.
 
 Working-tree note: `main` and `legacy/1.x` have completely different dependency trees. Switching
 between them requires `pnpm install`.

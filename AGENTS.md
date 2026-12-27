@@ -148,8 +148,8 @@ rationale (`.nlspec.rationale.md`) only at a judgment call.
   2026-08-09), plus the frozen `legacy/1.x` (below).
 - Open PRs against: `main`.
 - **A breaking change needs `!` in the squash title** (or a `BREAKING-CHANGE:` footer). 2.0.0 nearly
-  shipped as 1.4.0 when a merge commit dropped the PR title's `!`; squash-only merging now prevents
-  that.
+  shipped as 1.4.0 when a merge commit dropped the PR title's `!`. Squash-only merging, plus the
+  repo setting that takes the squash subject from the PR title, now prevents that.
 - **Releases:** release-please and the npm publish run in **one** workflow,
   `.github/workflows/publish.yml`, with npm trusted publishing (OIDC, no token). Merging the release
   PR tags and publishes. Never publish from a laptop, never hand-edit versions or `CHANGELOG.md`.
