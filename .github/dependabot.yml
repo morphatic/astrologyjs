@@ -3,16 +3,32 @@ version: 2
 # Keep dependencies fresh without manual chasing — but batched (pattern
 # ported from heliotrek issue #206): a weekly cadence once opened 12
 # separate PRs after an idle stretch, each triggering a full CI run
-# (~200 billable minutes for one dependency sweep). Monthly + one
-# grouped PR per ecosystem keeps the same coverage at a few CI runs per
+# (~200 billable minutes for one dependency sweep). Monthly + at most two
+# grouped PRs per ecosystem keeps the same coverage at a few CI runs per
 # sweep. Security advisories are exempt from the schedule — Dependabot
 # opens those PRs immediately regardless.
 #
-# Groups cover minor + patch for ALL dependency types (runtime + dev).
-# Major bumps stay individual PRs for human review. Green minor/patch PRs
-# (including grouped ones) auto-merge via dependabot-auto-merge.yml;
-# failing ones are consolidated by hand into one or two PRs, so CI doesn't
-# run once per update.
+# Two groups per ecosystem, for ALL dependency types (runtime + dev). A
+# dependency goes into the first group it matches, so keep them in this order:
+#   *-minor-and-patch  compatible updates.
+#   *-breaking         everything else: majors, and breaking 0.x updates
+#                      (0.22 -> 0.23), which Dependabot also keeps out of the
+#                      first group. One PR each meant a dozen CI runs at once,
+#                      and every merge left the others behind the base branch
+#                      (morphatic/new-project-scaffold#44).
+#
+# Green PRs auto-merge via dependabot-auto-merge.yml unless they contain a
+# major: it reads the highest update level in the PR, and calls a breaking
+# 0.x update "minor". Failing PRs are consolidated by hand into one or two,
+# so CI doesn't run once per update. If one breaking update holds the others
+# up, take it out by hand, or give it its own PR with `exclude-patterns` in
+# the breaking group.
+#
+# Dependencies that only work in matching versions (a plugin and the library
+# whose types it exposes) must never be updated apart, or no PR can compile.
+# If they can straddle the two groups, or one of them is held back by a third
+# package, `ignore` them and bump them together by hand, with a comment
+# saying which package sets the version.
 #
 # Release-age delay (standards v1, morphatic/new-project-scaffold#9): every
 # block has `cooldown: default-days: 3`, so a release must be 3 days old
@@ -22,6 +38,26 @@ version: 2
 #
 # github-actions: workflows pin actions to commit SHAs with a `# vX.Y.Z`
 # comment; Dependabot updates the SHA and the comment together.
+
+# Private git dependencies (a crate pulled from a private GitHub repo): the
+# updater resolves the whole dependency graph, so without access to that repo
+# every run fails and proposes nothing. No PR or issue says so, only a failed
+# "Dependabot Updates" run in the Actions tab. To give it access:
+#   1. Uncomment `registries` here and the two marked keys in the cargo block.
+#   2. Store a read-only token in the *Dependabot* secret store (Actions
+#      secrets are not visible to the updater):
+#        gh secret set PRIVATE_DEPS_TOKEN --app dependabot
+#      One token covers every private repo the graph needs, transitive ones
+#      included, so it must be able to read them all.
+#   3. List each private crate under `ignore`. Now that Dependabot can read
+#      the repos it could propose their new tags, and a breaking 0.x bump
+#      counts as "minor", which auto-merges.
+# registries:
+#   private-git:
+#     type: git
+#     url: https://github.com
+#     username: x-access-token
+#     password: ${{secrets.PRIVATE_DEPS_TOKEN}}
 
 updates:
   - package-ecosystem: github-actions
@@ -40,10 +76,18 @@ updates:
     groups:
       actions-minor-and-patch:
         patterns:
-          - '*'
+          - "*"
         update-types:
           - minor
           - patch
+      actions-breaking:
+        patterns:
+          - "*"
+    # Uncomment if dtolnay/rust-toolchain is pinned to a Rust version
+    # (`@<sha> # 1.98.0`): that ref is the toolchain, not a release of the
+    # action. Bump it together with rust-toolchain.toml.
+    # ignore:
+    #   - dependency-name: dtolnay/rust-toolchain
 
   # Uncomment the ecosystem block that matches your stack. Delete the rest.
   # Dependabot silently no-ops for ecosystems with no manifest, but keeping
@@ -67,16 +111,33 @@ updates:
     groups:
       npm-minor-and-patch:
         patterns:
-          - '*'
+          - "*"
         update-types:
           - minor
           - patch
+      npm-breaking:
+        patterns:
+          - "*"
+    # Held on 6: typescript-eslint refuses to load TypeScript 7, so lint can't
+    # start (coding-standards-typescript.md). Unpin when `pnpm lint` passes
+    # with 7 installed. typescript-eslint/typescript-eslint#10940
+    ignore:
+      - dependency-name: typescript
+        update-types:
+          - version-update:semver-major
 
   # cargo scans the workspace root; picks up every crate via [workspace].members.
   # - package-ecosystem: cargo
   #   directory: /
+  #   # Private git dependencies only (see `registries` above):
+  #   # registries:
+  #   #   - private-git
+  #   # ignore:
+  #   #   - dependency-name: my-private-crate
   #   schedule:
   #     interval: monthly
+  #   cooldown:
+  #     default-days: 3
   #   open-pull-requests-limit: 10
   #   commit-message:
   #     prefix: chore
@@ -91,11 +152,18 @@ updates:
   #       update-types:
   #         - minor
   #         - patch
+  #     cargo-breaking:
+  #       patterns:
+  #         - "*"
 
-  # - package-ecosystem: pip
+  # uv keeps pyproject.toml and uv.lock in step. Not `pip`: that updater
+  # doesn't cover uv, so uv.lock would go stale and `uv sync --locked` fail.
+  # - package-ecosystem: uv
   #   directory: /
   #   schedule:
   #     interval: monthly
+  #   cooldown:
+  #     default-days: 3
   #   open-pull-requests-limit: 10
   #   commit-message:
   #     prefix: chore
@@ -104,9 +172,12 @@ updates:
   #     - dependencies
   #     - pip
   #   groups:
-  #     pip-minor-and-patch:
+  #     uv-minor-and-patch:
   #       patterns:
   #         - "*"
   #       update-types:
   #         - minor
   #         - patch
+  #     uv-breaking:
+  #       patterns:
+  #         - "*"

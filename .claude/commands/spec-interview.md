@@ -140,3 +140,5 @@ After all files are written, show:
 - If the user wants a fast freeform → spec pass, tell them to run `/spec-quick` instead.
 - If `plinth/specs/` doesn't exist, tell them to run the `new-project` scaffold first.
 - If they ask "which is faster, quick or standard," say: Quick takes ~10-15 minutes and produces a rough draft with many `[OPEN]` items. Standard takes ~45-60 minutes and produces a spec that can drive implementation with minimal follow-up.
+
+<!-- cspell:ignore prodkit touchpoint -->

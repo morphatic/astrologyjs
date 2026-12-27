@@ -163,3 +163,5 @@ After writing the audit file, summarize in under 150 words:
 - **Not a rewrite tool.** It does not fix the spec; it reports on it.
 - **Not a linter for NLSpec style.** Style belongs to `/spec-quick` and `/spec-interview`. This audits for completeness and internal consistency.
 - **Not a replacement for interactive review.** An auditor catches mechanical gaps; a human catches judgment gaps. Use both.
+
+<!-- cspell:ignore inlines prodkit pushback -->

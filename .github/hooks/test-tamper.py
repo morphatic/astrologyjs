@@ -31,6 +31,10 @@ a trailer, which stays in history:
 
     Test-Change: tolerance widened to 1e-9 per the SOFA comparison in #42
 
+Rust unit tests inside src/ count as test code for 3 and 4: the lines of a
+`#[cfg(test)] mod ... { }` get the same checks as a file under tests/. The
+rest of the file is domain code, where an `orb` or a band is data.
+
 (The legacy inline marker `tdd-guard: allow-skip` on the added line also
 allows a skip.) Morgan still approves the PR; the trailer makes the change
 visible rather than silent.
@@ -45,7 +49,7 @@ Usage:
 This replaces the Claude-only `tdd-guard` hook with a git-level check that
 binds every agent and human, and extends it to cases 2-5.
 """
-# cspell:ignore xtest ulps rtol allclose adoc morphatic pytestmark vitest vite addopts norecursedirs testpaths bautotests ARCSEC
+# cspell:ignore xtest ulps rtol allclose adoc morphatic pytestmark vitest vite addopts norecursedirs testpaths bautotests ARCSEC basedpyright
 from __future__ import annotations
 
 import re
@@ -126,6 +130,10 @@ RUNNER_SELECTION = re.compile(
     r"\b(exclude|testPathIgnorePatterns|testIgnore|addopts|norecursedirs|testpaths)\b"
     r"|--deselect|--ignore\b|(^|\s)-k\s|\bautotests\s*=\s*false|^\s*test\s*=\s*false"
 )
+# pyproject.toml tables that only configure a linter or type checker. An
+# `exclude` there picks what gets linted, not which tests run (#42).
+LINT_TABLE = re.compile(r"tool\.(ruff|mypy|pyright|basedpyright|black|isort)(\.|$)")
+TOML_HEADER = re.compile(r"\s*\[\[?\s*([\w.-]+)\s*\]\]?\s*(?:#.*)?$")
 PKG_TEST_SCRIPT = re.compile(r'^\s*"test(:[\w-]+)?"\s*:')
 
 TEST_DEF = re.compile(
@@ -195,31 +203,110 @@ def is_test_file(path: str) -> bool:
     return bool(TEST_PATH.search(path)) or path.endswith(".rs")
 
 
+def rust_test_lines(source: str) -> set[int]:
+    """1-based numbers of the lines inside `#[cfg(test)] mod x { ... }`.
+
+    A module ends at the first `}` indented like its `mod` line (rustfmt's
+    layout), not at the end of the file: armilla and morphemeris both have
+    domain code after a test module. Raw strings are skipped, since a JSON
+    literal can hold a `}` in column 0. With no such `}`, it runs to the end.
+    """
+    lines = source.split("\n")
+    inside: set[int] = set()
+    armed = False  # seen #[cfg(test)], waiting for the item it applies to
+    close: str | None = None  # the line that ends the current module
+    raw_end: str | None = None  # the delimiter that ends an open raw string
+    for n, line in enumerate(lines, 1):
+        if close is not None:
+            inside.add(n)
+        if raw_end is not None:
+            if raw_end not in line:
+                continue
+            line = line.split(raw_end, 1)[1]
+            raw_end = None
+        elif close is not None and line.rstrip() == close:
+            close = None
+            continue
+        if not line.lstrip().startswith("//"):
+            for m in RAW_STRING.finditer(line):
+                if m.group(2) is None:
+                    raw_end = '"' + m.group(1)
+        if close is not None:
+            continue
+        if CFG_TEST.match(line):
+            armed = True
+            line = CFG_TEST.sub("", line, count=1)
+        if not armed:
+            continue
+        if m := RUST_MOD.match(line):
+            armed = False
+            inside.add(n)
+            if not line.rstrip().endswith("}"):  # not a one-line module
+                close = re.match(r"\s*", lines[n - 1]).group() + "}"
+        elif line.strip() and not line.lstrip().startswith(("#[", "//")):
+            armed = False  # the attribute was on a fn, a use, ...
+    return inside
+
+
+def lint_table_lines(source: str) -> set[int]:
+    """1-based numbers of the lines of a pyproject.toml that sit in a linter's
+    or type checker's table. A `[` line that isn't a plain header (a quoted
+    key, an array element) ends the table, so doubt means "not a lint table"."""
+    inside: set[int] = set()
+    in_lint = False
+    for n, line in enumerate(source.split("\n"), 1):
+        if line.lstrip().startswith("["):
+            m = TOML_HEADER.match(line)
+            in_lint = bool(m and LINT_TABLE.match(m.group(1)))
+        elif in_lint:
+            inside.add(n)
+    return inside
+
+
+def runner_config_added(path: str, d: dict) -> list[str]:
+    """The added lines of a runner config that could choose which tests run."""
+    if not path.endswith("pyproject.toml") or not any(RUNNER_SELECTION.search(l) for l in d["added"]):
+        return d["added"]
+    lint = lint_table_lines(git("cat-file", "blob", d["blobs"][1]))
+    return [
+        line
+        for (_removed, added), (_old, new) in zip(d["hunks"], d["starts"])
+        for n, line in enumerate(added, new)
+        if n not in lint
+    ]
+
+
 def parse_diff(diff: str) -> dict[str, dict]:
-    """{path: {"added": [...], "removed": [...], "hunks": [(removed, added), ...]}}"""
+    """{path: {"added": [...], "removed": [...], "blobs": (old, new),
+    "hunks": [(removed, added), ...], "starts": [(old line, new line), ...]}}"""
     files: dict[str, dict] = {}
     cur: dict | None = None
     in_header = False
     hunk_removed: list[str] = []
     hunk_added: list[str] = []
+    start = (0, 0)
+    blobs = ("", "")
 
     def close_hunk() -> None:
         if cur is not None and (hunk_removed or hunk_added):
             cur["hunks"].append((list(hunk_removed), list(hunk_added)))
+            cur["starts"].append(start)
         hunk_removed.clear()
         hunk_added.clear()
 
     for line in diff.splitlines():
         if line.startswith("diff --git "):
             close_hunk()
-            cur, in_header = None, True
+            cur, in_header, blobs = None, True, ("", "")
             continue
         if in_header:
+            if m := BLOBS.match(line):
+                blobs = (m.group(1), m.group(2))
             if line.startswith("+++ "):
                 path = line[4:].rstrip("\t")
                 if path != "/dev/null":
                     path = path[2:] if path.startswith("b/") else path
-                    cur = files.setdefault(path, {"added": [], "removed": [], "hunks": []})
+                    cur = files.setdefault(path, {"added": [], "removed": [], "hunks": [], "starts": [], "blobs": blobs})
                 continue
             if line.startswith("@@"):
                 in_header = False
@@ -229,6 +316,8 @@ def parse_diff(diff: str) -> dict[str, dict]:
             continue
         if line.startswith("@@"):
             close_hunk()
+            if m := HUNK.match(line):
+                start = (int(m.group(1)), int(m.group(2)))
         elif line.startswith("-"):
             cur["removed"].append(line[1:])
             hunk_removed.append(line[1:])
@@ -337,6 +426,13 @@ def assertion_changes(path: str, hunks: list[tuple[list[str], list[str]]]) -> li
     return out
 
 
+# Finding Rust's test modules and the diff lines that fall inside them.
+CFG_TEST = re.compile(r"\s*#\[cfg\(\s*(?:test|all\(\s*test\s*,.*\))\s*\)\]")
+RUST_MOD = re.compile(r"\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+\s*\{")
+RAW_STRING = re.compile(r'\bb?r(#*)"(?:.*?("\1))?')
+BLOBS = re.compile(r"index ([0-9a-f]+)\.\.([0-9a-f]+)")
+HUNK = re.compile(r"@@ -(\d+)(?:,\d+)? \+(\d+)")
+
 TRAILING_COMMENT = re.compile(r"\s+(?://|#(?!\[)).*$")
 
 
@@ -416,7 +512,7 @@ def find_problems(diff: str, name_status: str) -> list[str]:
             if removed_defs > added_defs:
                 problems.append(f"{path}: {removed_defs - added_defs} test definition(s) removed")
         if RUNNER_CONFIG.search(path):
-            for line in d["added"]:
+            for line in runner_config_added(path, d):
                 if RUNNER_SELECTION.search(line) and not line.lstrip().startswith(("#", "//")):
                     problems.append(f"{path}: changes which tests run: {line.strip()[:80]}")
         if path.endswith("package.json"):
@@ -425,14 +521,33 @@ def find_problems(diff: str, name_status: str) -> list[str]:
             if old_scripts and old_scripts != new_scripts:
                 problems.append(f"{path}: test script changed: {old_scripts[0][:60]} -> {(new_scripts or ['(removed)'])[0][:60]}")
         # Tolerance words (orb, delta, precision...) and band / floor names
-        # are test vocabulary only under a test path; in Rust source they are
-        # domain data (an aspect's orb). Tolerance *constants* and coverage
-        # floors are checked everywhere.
+        # are test vocabulary only under a test path or in a Rust test module;
+        # in other Rust source they are domain data (an aspect's orb).
+        # Tolerance *constants* and coverage floors are checked everywhere.
         in_test_path = bool(TEST_PATH.search(path)) and not DOC_EXT.search(path)
         problems += guarded_changes(path, d["hunks"], in_test_path)
         if in_test_path:
             problems += assertion_changes(path, d["hunks"])
+        elif path.endswith(".rs"):
+            test_hunks = rust_test_hunks(d)
+            problems += guarded_changes(path, test_hunks, True)
+            problems += assertion_changes(path, test_hunks)
     return list(dict.fromkeys(problems))
+
+
+def rust_test_hunks(d: dict) -> list[tuple[list[str], list[str]]]:
+    """A Rust source file's hunks, cut down to the lines in its test modules.
+    Each side is located in its own version of the file."""
+    if not any(removed and added for removed, added in d["hunks"]):
+        return []  # nothing was edited in place, so nothing to compare
+    old, new = (rust_test_lines(git("cat-file", "blob", sha)) for sha in d["blobs"])
+    return [
+        (
+            [l for i, l in enumerate(removed, o) if i in old],
+            [l for i, l in enumerate(added, n) if i in new],
+        )
+        for (removed, added), (o, n) in zip(d["hunks"], d["starts"])
+    ]
 
 
 def in_merge() -> bool:
@@ -444,7 +559,7 @@ def in_merge() -> bool:
 def main(argv: list[str]) -> int:
     if argv[:1] == ["--range"] and len(argv) == 2:
         rng = argv[1]
-        diff = git("diff", "-U0", "--no-color", "-M", rng)
+        diff = git("diff", "-U0", "--full-index", "--no-color", "-M", rng)
         name_status = git("diff", "--name-status", "-M", rng)
         messages = git("log", "--format=%B", rng.replace("...", ".."))
         where = f"a commit in {rng}"
@@ -453,7 +568,7 @@ def main(argv: list[str]) -> int:
         # already explained; the PR's CI range check still covers this branch.
         if in_merge():
             return 0
-        diff = git("diff", "--cached", "-U0", "--no-color", "-M")
+        diff = git("diff", "--cached", "-U0", "--full-index", "--no-color", "-M")
         name_status = git("diff", "--cached", "--name-status", "-M")
         with open(argv[0], encoding="utf-8", errors="replace") as f:
             messages = f.read()
