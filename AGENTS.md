@@ -1,6 +1,6 @@
 # AGENTS.md — Morgan's ecosystem working contract
 
-<!-- standards: v3.0.0 — synced from morphatic/new-project-scaffold templates/AGENTS.md. Everything above the project-section marker at the end is shared: don't edit it here; change the template and sync, or record a project-specific exception in plinth/deviations.md. Below the marker is this project's own. -->
+<!-- standards: v3.0.2 — synced from morphatic/new-project-scaffold templates/AGENTS.md. Everything above the project-section marker at the end is shared: don't edit it here; change the template and sync, or record a project-specific exception in plinth/deviations.md. Below the marker is this project's own. -->
 
 This file is what every agent (Claude Code, Codex, any other) loads in every session in Morgan's repos. It has two parts. The shared contract, everything above the project-section marker at the end, is identical in every repo. Below the marker, **This project** holds what is specific to this repo: what it is, its branching model, its test command and coverage floor, decisions already made. `CLAUDE.md` contains only `@AGENTS.md`, so Claude Code and every other agent see the same facts. Any deliberate exception to the shared contract lives in `plinth/deviations.md`; where it and this file disagree, the deviation wins for this repo.
 
@@ -50,7 +50,7 @@ Source of truth: [morphatic/new-project-scaffold#9](https://github.com/morphatic
 
 - **Branching by project type:** libraries and packages are trunk-only on `main`; deployed apps use `main` + `develop`. This repo's model is in **This project** below.
 - **Never commit or push to `main` or `develop`.** Use `feat/`, `fix/`, `chore/`, `docs/`, `refactor/`, `test/`, `perf/`, `ci/`, `build/` branches. lefthook blocks both locally; branch protection blocks them on GitHub.
-- **Squash-merge every PR, except into `main` in a repo with `develop`.** There, `develop` → `main` promotions and release-please's PRs are **merge commits** (`gh pr merge <num> --merge`): a squashed promotion never becomes part of `develop`'s history, so the next one conflicts. Rulesets enforce the method per branch. After a promotion, merge its release PR before anything else goes into `develop`: release-please skips changes merged in between. release-please reads each squashed PR's title and body: give them real care.
+- **Squash-merge every PR, except into `main` in a repo with `develop`.** There, `develop` → `main` promotions and release-please's PRs are **merge commits** (`gh pr merge <num> --merge`): a squashed promotion never becomes part of `develop`'s history, so the next one conflicts. Rulesets enforce the method per branch. After a promotion, merge its release PR before anything else goes into `develop`: release-please skips changes merged in between. A squash commit's subject is the PR title and its body is the PR's commit messages. release-please reads those, so the title must be a Conventional Commit, with `!` for a breaking change: a `!` in a commit's own subject doesn't count. It ignores the PR description, except a `BEGIN_COMMIT_OVERRIDE` … `END_COMMIT_OVERRIDE` block, which replaces the whole message and can be added after merging to correct it.
 - **Conventional Commits**, enforced by the commit-msg hook. Pick the semver marker (including `!`) yourself and state why in one line. Make small commits at each green TDD step.
 - **Never use `--admin` or otherwise bypass branch protection.**
 - **CI costs money:**
@@ -118,7 +118,7 @@ Each new test's PR states **"protects X; would fail if Y"**.
 
 ## Tooling
 
-- **Use the repo's checks, not your memory of them.** If lefthook prints `Can't find lefthook in PATH`, the hooks did not run — fix the environment (`LEFTHOOK_BIN`) rather than proceeding.
+- **Use the repo's checks, not your memory of them.** If lefthook prints `Can't find lefthook in PATH`, no check ran, whether or not the commit went through — fix the environment (`LEFTHOOK_BIN`) rather than proceeding.
 - Look up current versions at the time you need them; never trust remembered version numbers.
 
 <!-- standards:project-section — everything below this line is this project's own. /standards-sync replaces only the part above it. -->

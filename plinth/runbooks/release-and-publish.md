@@ -158,8 +158,11 @@ correct for a single-maintainer repo — the human gate is Morgan's explicit app
 Two consequences worth knowing before you fight them:
 
 - `enforce_admins` means `--admin` cannot bypass a red CI run. That is deliberate.
-- Merge commits are no longer possible, so a PR title's `feat!` now always reaches `main`. The
-  failure that produced 1.4.0 cannot recur through that route.
+- Merge commits are no longer possible, and since standards 3.0.2 the script also makes a squash
+  commit take its subject from the PR title (`squash_merge_commit_title=PR_TITLE`), so a title's
+  `feat!` reaches `main`. Squash-only merging was not enough: under GitHub's default, a PR with one
+  commit lands with that commit's own subject, as #17 and #55 did. To check the live setting:
+  `gh api 'repos/{owner}/{repo}' --jq .squash_merge_commit_title`.
 
 Since 2026-12-20 (#41) the script also sets the default workflow token to read-only and turns on
 secret scanning with push protection, and both are live. Every workflow declares top-level
@@ -169,11 +172,13 @@ auto-merge) asks for it at job level. Keep that shape when adding a workflow.
 ## Which Dependabot PRs merge themselves
 
 **Patch and minor** updates, including grouped ones, once `CI (required check)` passes (standards
-v1, morphatic/new-project-scaffold#9; until 2026-12-26 this repo auto-merged patch only). Majors wait
+v1, morphatic/new-project-scaffold#9; until 2026-12-26 this repo auto-merged patch only). That
+includes breaking npm `0.x` updates: the test suite decides, not the version number. Majors wait
 for review. Failing PRs are consolidated by hand into one or two PRs rather than fixed one by one.
-The workflow enables auto-merge only when Dependabot both opened the PR and triggered the run. Once
-enabled, auto-merge stays on if someone else pushes to the branch, so before pushing a fix onto a
-Dependabot PR, turn it off: `gh pr merge --disable-auto <num>`. Dependabot waits 3 days after a release before
+The workflow enables auto-merge only when Dependabot both opened the PR and triggered the run, and
+only for the commit that run checked. If someone else pushes to the branch, the
+`disable-on-foreign-push` job turns auto-merge off, and the PR then needs Morgan's approval like any
+other. Dependabot waits 3 days after a release before
 proposing it (`cooldown`), and pnpm refuses releases younger than 3 days (`minimumReleaseAge` in
 `pnpm-workspace.yaml`). Security updates skip Dependabot's cooldown but not pnpm's: a security fix
 younger than 3 days needs an explicit, reviewed `minimumReleaseAgeExclude: [<pkg>]` entry, never a

@@ -9,15 +9,18 @@
 # Activate in a repo (once):            lefthook install
 # The scaffold runs `lefthook install` automatically on `new-project`.
 #
-# Windows: lefthook's generated hooks can't find pnpm's shim on their own and
-# then SKIP SILENTLY ("Can't find lefthook in PATH", exit 0). Set LEFTHOOK_BIN
-# (see new-project-scaffold README, Prerequisites). Treat that message as a
-# broken gate.
+# Windows: lefthook's generated hooks can't find pnpm's shim on their own. Set
+# LEFTHOOK_BIN (see new-project-scaffold README, Prerequisites).
 #
 # Skip one command for one run (say why in the PR):
 #   LEFTHOOK_EXCLUDE=tests git push ...
 # Bypassing all hooks (`--no-verify`, LEFTHOOK=0) is for emergencies only; CI
 # runs the same test-tamper check on every PR.
+
+# If a hook can't find lefthook, fail. The default is to print "Can't find
+# lefthook in PATH" and let the commit or push through unchecked. `lefthook
+# install` writes this into the hooks, so run it after changing this line.
+assert_lefthook_installed: true
 
 pre-commit:
   parallel: true
@@ -68,12 +71,22 @@ commit-msg:
     test-tamper:
       run: python3 .github/hooks/test-tamper.py {1}
 
+# Every pre-push command needs the `files` line and `{files}` in `run`. Without
+# them lefthook skips a command when the checked-out branch has nothing left to
+# push, whatever is being pushed (lefthook issue 1612): `git push origin other`
+# ran no tests, and `git push origin HEAD:main` got through. A list that is
+# never empty, used in `run`, turns that off. The scripts ignore its value.
 pre-push:
   commands:
     no-push-to-protected:
-      run: .github/hooks/no-push-to-protected.sh
+      use_stdin: true
+      files: git ls-files lefthook.yml
+      run: .github/hooks/no-push-to-protected.sh {files}
     docs-only-push:
       use_stdin: true
-      run: .github/hooks/docs-only-push.sh
+      files: git ls-files lefthook.yml
+      run: .github/hooks/docs-only-push.sh {files}
     tests:
-      run: .github/hooks/run-tests.sh
+      use_stdin: true
+      files: git ls-files lefthook.yml
+      run: .github/hooks/run-tests.sh {files}

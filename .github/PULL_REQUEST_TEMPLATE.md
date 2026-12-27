@@ -48,5 +48,5 @@
 - [ ] Branch up to date with target
 - [ ] CI passing
 - [ ] No test skips introduced (or escape-hatched with `tdd-guard: allow-skip` + reason)
-- [ ] Commits follow Conventional Commits; the squash title is what release-please will read
+- [ ] Commits and the PR title follow Conventional Commits (`!` if breaking); the title becomes the squash commit that release-please reads
 - [ ] The **This project** section of `AGENTS.md` updated if this changes a lasting project fact

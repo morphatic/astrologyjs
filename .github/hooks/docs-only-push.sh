@@ -8,7 +8,7 @@
 #
 # Reads git's pre-push lines on stdin ("<local ref> <local sha> <remote ref>
 # <remote sha>"). If every file changed in every ref being pushed is docs,
-# refuses the push. Override for a push that really is docs-only and should
+# refuses the push. Tags are ignored: they move no branch. Override for a push that really is docs-only and should
 # go now:
 #
 #   DOCS_ONLY_PUSH=1 git push ...
@@ -26,6 +26,7 @@ any_code=0
 any_change=0
 while read -r local_ref local_sha remote_ref remote_sha; do
   [[ -z "${local_sha:-}" || "$local_sha" == "$zero" ]] && continue   # deleting a ref
+  [[ "$remote_ref" == refs/tags/* ]] && continue
   if [[ "$remote_sha" == "$zero" ]]; then
     # New branch: compare against where it forked from the default branch.
     base=$(git merge-base "$local_sha" origin/HEAD 2>/dev/null \
