@@ -21,14 +21,18 @@
 #         setting is left as it is
 #       - A ruleset stops release tags (v*, *-v*) being deleted or moved
 #       - A `release` environment (publishing) and, for two-tier apps, a
-#         `production` environment (deploys), each requiring your approval
+#         `production` environment (deploys), each requiring your approval.
+#         GitHub refuses that rule on private repos below Enterprise; the
+#         step is then reported as not applied, and the environment asks nobody
 #       - Free security features: Dependabot alerts and security updates
 #         everywhere; secret scanning + push protection on public repos.
 #         Paid features on private repos are NOT enabled: check the cost first.
 #   Each hardening step is best-effort: a step your plan doesn't support is
 #   reported and skipped, never fatal.
 #   - For two-tier repos: sets default branch to develop, protects main + develop
-#   - For trunk-only repos (--trunk-only): protects main only
+#   - For trunk-only repos (--trunk-only): sets default branch to main, protects
+#     main only. Stops before changing anything if the current default branch
+#     has commits main lacks
 #   - Branch protection requires:
 #       - PR merge (no direct pushes)
 #       - Status check "CI (required check)" passing
@@ -149,6 +153,27 @@ apply_labels() {
 if [[ $LABELS_ONLY -eq 1 ]]; then
   apply_labels
   exit 0
+fi
+
+# Trunk-only means `main` is the default branch: release-please, Dependabot and
+# scheduled workflows all follow the default, so a leftover `develop` would
+# keep them. Runs before anything is changed, because the step below turns
+# merge commits off and the promotion to main needs one (#42).
+if [[ $TRUNK_ONLY -eq 1 ]]; then
+  default_branch=$(gh repo view "$OWNER_REPO" --json defaultBranchRef -q .defaultBranchRef.name | tr -d '\r')
+  if [[ -n "$default_branch" && "$default_branch" != "main" ]]; then
+    ahead=$(gh api "repos/$OWNER_REPO/compare/main...$default_branch" --jq .ahead_by 2>/dev/null | tr -d '\r') || ahead=""
+    if [[ "$ahead" != "0" ]]; then
+      echo "✗ --trunk-only, but the default branch is '$default_branch' and main doesn't contain" >&2
+      echo "  all of it (${ahead:-unknown number of} commits missing). Nothing was changed." >&2
+      echo "  First merge '$default_branch' into main with a MERGE COMMIT, not a squash: a squash" >&2
+      echo "  leaves the release tags outside main's history and confuses release-please." >&2
+      echo "  Then re-run this script. Full order: /standards-sync, \"Moving to trunk-only\"." >&2
+      exit 1
+    fi
+    echo "→ Setting default branch to main (was $default_branch, fully merged) ..."
+    run gh repo edit "$OWNER_REPO" --default-branch main
+  fi
 fi
 
 echo "→ Setting merge strategy: squash-only, auto-delete head branches, allow auto-merge ..."

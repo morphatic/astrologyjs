@@ -1,6 +1,6 @@
 # AGENTS.md — Morgan's ecosystem working contract
 
-<!-- standards: v2.0.0 — synced from morphatic/new-project-scaffold templates/AGENTS.md. Everything above the project-section marker at the end is shared: don't edit it here; change the template and sync, or record a project-specific exception in plinth/deviations.md. Below the marker is this project's own. -->
+<!-- standards: v2.1.0 — synced from morphatic/new-project-scaffold templates/AGENTS.md. Everything above the project-section marker at the end is shared: don't edit it here; change the template and sync, or record a project-specific exception in plinth/deviations.md. Below the marker is this project's own. -->
 
 This file is what every agent (Claude Code, Codex, any other) loads in every session in Morgan's repos. It has two parts. The shared contract, everything above the project-section marker at the end, is identical in every repo. Below the marker, **This project** holds what is specific to this repo: what it is, its branching model, its test command and coverage floor, decisions already made. `CLAUDE.md` contains only `@AGENTS.md`, so Claude Code and every other agent see the same facts. Any deliberate exception to the shared contract lives in `plinth/deviations.md`; where it and this file disagree, the deviation wins for this repo.
 
@@ -62,13 +62,13 @@ Source of truth: [morphatic/new-project-scaffold#9](https://github.com/morphatic
 ## Dependencies and supply chain
 
 - **A release must be 3 days old before it is installed:** Dependabot `cooldown`, pnpm `minimum-release-age=4320`, and the cargo / uv equivalent where one exists. Security fixes are exempt, as reviewed, explicit exceptions.
-- **Dependabot:** green patch/minor PRs auto-merge. Failing ones are consolidated into one or two PRs rather than fixed one by one. Hold a release until a Dependabot round is done.
+- **Dependabot:** at most two PRs per ecosystem in a round: compatible updates, and breaking ones. Green patch/minor PRs auto-merge; a PR with a major in it waits for Morgan. Failing ones are consolidated into one or two PRs rather than fixed one by one. Hold a release until a Dependabot round is done.
 - **Actions are pinned to commit SHAs** with a `# vX.Y.Z` comment (`tools/pin_actions.py` in new-project-scaffold). The default `GITHUB_TOKEN` is read-only; jobs ask for more on the job.
 - **Never interpolate `${{ ... }}` into a `run:` script** (#9 requires it for user-controlled values; the templates apply it to every value, which is simpler to check). Pass values through `env:`.
-- **Release tags are protected by rulesets;** morphemeris production deploys and npm releases sit behind an approval environment.
+- **Release tags are protected by rulesets;** where the repo's plan allows it, production deploys and npm releases also wait on an approval environment. **On a private repo they don't:** GitHub offers required reviewers there only on Enterprise plans, so a job that names the environment runs straight away. Approving the release PR (or the promotion to `main`) is then the only gate, so review it as the release itself.
 - **GitHub security features:** turn on whatever is free (Dependabot alerts everywhere; secret scanning and push protection on public repos). Check the cost before enabling paid features on private repos.
 - **Nightly dependency audit:** a new advisory opens or updates an issue (`audit-nightly.yml`). It must not fail the required check on unrelated PRs, since that blocks the Dependabot PRs that would fix it. PRs that change dependencies still run the audit as a required check.
-- **Publish jobs:** no caches, a pinned npm, OIDC trusted publishing, an approval environment.
+- **Publish jobs:** no caches, a pinned npm, OIDC trusted publishing, an approval environment (on a private repo it asks nobody; see release tags above).
 - **pnpm only** (never npm), except `npm publish` inside OIDC publish workflows. Use tools on `PATH` rather than `npx`.
 - **Never silently swap a provisioned external service** (auth, payments, hosting, analytics, …) to work around a bug. The default diagnosis is "the call site is wrong". If a swap genuinely seems right, propose it and wait. Low-stakes transitive dependency swaps with no behavior change are fine, but say so in the PR.
 

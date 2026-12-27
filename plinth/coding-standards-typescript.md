@@ -73,3 +73,5 @@ Prefer `undefined` for "not provided / not set" — matches `?` optional semanti
 - Ban barrel files for internal use.
 - Ban `enum`; use `as const` objects.
 - `neverthrow` / Result pattern is opt-in per project, not default.
+
+<!-- cspell:ignore neverthrow rethrowing unbuilt unrepresentable -->

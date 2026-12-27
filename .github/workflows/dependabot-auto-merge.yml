@@ -4,7 +4,8 @@ name: Dependabot auto-merge
 # (standards v1, morphatic/new-project-scaffold#9: "green patch/minor PRs
 # may auto-merge"). GitHub holds the merge until every required check
 # passes, so only green PRs merge. Major bumps are left for review, and
-# failing PRs are consolidated by hand.
+# failing PRs are consolidated by hand. For a grouped PR, `update-type` is
+# the highest level in the group, so one major holds the whole PR for review.
 #
 # This is the one standing exception to "never merge without Morgan's
 # approval": he approved the policy once, for this class of PR. It covers

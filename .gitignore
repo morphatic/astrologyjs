@@ -33,6 +33,10 @@ target/
 *.tmp
 *.cache
 
+# Python bytecode (the git hooks in .github/hooks/ include Python scripts)
+# cspell:ignore pycache
+__pycache__/
+
 # Claude local state (commit settings.json and commands/, ignore caches/logs)
 .claude/caches/
 .claude/*.log
