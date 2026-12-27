@@ -136,10 +136,10 @@ that is ESM-only, changes `Aspect.orb` semantics, and removes `Planet.symbol` an
 constructor. Anyone on `^1.3.1` would have been upgraded into a rewrite without warning.
 
 The root cause was that `.github/setup-github.sh` had not been run, so squash-only merging was not
-enforced at the repo level and PR #9 landed as a merge commit. With squash merging the PR title
-becomes the commit subject and the `!` survives. **This is fixed** — see below — so the specific
-trap that produced it is closed, but the habits below still matter because a wrong version is only
-free to fix before the release PR is merged.
+enforced at the repo level and PR #9 landed as a merge commit. Two settings close that trap, and the
+script applies both: squash-only merging, and taking the squash commit's subject from the PR title
+(see below). The habits below still matter, because a wrong version is only free to fix before the
+release PR is merged.
 
 Two habits that prevent a repeat:
 
@@ -158,8 +158,11 @@ correct for a single-maintainer repo — the human gate is Morgan's explicit app
 Two consequences worth knowing before you fight them:
 
 - `enforce_admins` means `--admin` cannot bypass a red CI run. That is deliberate.
-- Merge commits are no longer possible, so a PR title's `feat!` now always reaches `main`. The
-  failure that produced 1.4.0 cannot recur through that route.
+- Merge commits are no longer possible, and since standards 3.0.2 the script also makes a squash
+  commit take its subject from the PR title (`squash_merge_commit_title=PR_TITLE`), so a title's
+  `feat!` reaches `main`. Squash-only merging was not enough: under GitHub's default, a PR with one
+  commit lands with that commit's own subject, as #17 and #55 did. To check the live setting:
+  `gh api 'repos/{owner}/{repo}' --jq .squash_merge_commit_title`.
 
 Since 2026-12-20 (#41) the script also sets the default workflow token to read-only and turns on
 secret scanning with push protection, and both are live. Every workflow declares top-level
@@ -169,11 +172,13 @@ auto-merge) asks for it at job level. Keep that shape when adding a workflow.
 ## Which Dependabot PRs merge themselves
 
 **Patch and minor** updates, including grouped ones, once `CI (required check)` passes (standards
-v1, morphatic/new-project-scaffold#9; until 2026-12-26 this repo auto-merged patch only). Majors wait
+v1, morphatic/new-project-scaffold#9; until 2026-12-26 this repo auto-merged patch only). That
+includes breaking npm `0.x` updates: the test suite decides, not the version number. Majors wait
 for review. Failing PRs are consolidated by hand into one or two PRs rather than fixed one by one.
-The workflow enables auto-merge only when Dependabot both opened the PR and triggered the run. Once
-enabled, auto-merge stays on if someone else pushes to the branch, so before pushing a fix onto a
-Dependabot PR, turn it off: `gh pr merge --disable-auto <num>`. Dependabot waits 3 days after a release before
+The workflow enables auto-merge only when Dependabot both opened the PR and triggered the run, and
+only for the commit that run checked. If someone else pushes to the branch, the
+`disable-on-foreign-push` job turns auto-merge off, and the PR then needs Morgan's approval like any
+other. Dependabot waits 3 days after a release before
 proposing it (`cooldown`), and pnpm refuses releases younger than 3 days (`minimumReleaseAge` in
 `pnpm-workspace.yaml`). Security updates skip Dependabot's cooldown but not pnpm's: a security fix
 younger than 3 days needs an explicit, reviewed `minimumReleaseAgeExclude: [<pkg>]` entry, never a
@@ -222,14 +227,13 @@ Three things that were verified rather than assumed, so nobody has to re-derive 
   need an interactive login, so they stay manual.
 
 Two consequences of the 2026-12-26 standards sync for any future tombstone publish (not yet
-exercised):
+exercised; only the first still needs work):
 
 - **The trusted publisher's environment applies to both branches.** Once npmjs.com names
   `release`, the `legacy/1.x` publish job needs `environment: release` too, or npm rejects it.
-- **SHA-pinning enforcement is repo-wide.** `setup-github.sh` turns it on after checking only the
-  current checkout, but `legacy/1.x`'s workflows use tag refs (`actions/checkout@v7`). Pin them
-  (`tools/pin_actions.py` in new-project-scaffold) before running that workflow, or it fails at
-  startup.
+- **SHA-pinning enforcement is repo-wide**, so it covers `legacy/1.x` too. That branch's workflows
+  are already pinned. Keep them that way: a workflow that uses a tag ref (`actions/checkout@v7`)
+  fails at startup.
 
 Working-tree note: `main` and `legacy/1.x` have completely different dependency trees. Switching
 between them requires `pnpm install`.

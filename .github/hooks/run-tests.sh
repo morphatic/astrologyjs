@@ -14,10 +14,63 @@
 # detection below. Example:
 #   cargo test --workspace --all-features --quiet
 #
-# Skip once (e.g. a push that only moves a branch pointer):
+# The suite runs on the files on disk, so it says something about a push only
+# if the pushed commit is checked out. lefthook.yml passes git's pre-push lines
+# on stdin ("<local ref> <local sha> <remote ref> <remote sha>"): pushing
+# another commit is refused, and a push with no new commits (a deleted branch,
+# a tag on pushed work) runs nothing.
+#
+# Skip once, and say why in the PR:
 #   LEFTHOOK_EXCLUDE=tests git push ...
 
 set -euo pipefail
+
+# True if commit $1 isn't on a remote yet, or git can't tell.
+is_new() {
+  local found
+  found=$(git rev-list -n 1 "$1" --not --remotes) || return 0
+  [[ -n "$found" ]]
+}
+
+# No argument: run by hand, or by a lefthook.yml from before standards 3.0.2,
+# which passes no lines. Then just run the suite.
+if [[ $# -gt 0 ]]; then
+  head=$(git rev-parse HEAD)
+  test_head=0
+  other=""      # refs whose new commits aren't the ones checked out
+  tags=()
+  while read -r _ local_sha remote_ref _; do
+    [[ -z "${remote_ref:-}" ]] && continue
+    # Skips deletions (all zeros) and tags on something other than a commit.
+    commit=$(git rev-parse -q --verify "$local_sha^{commit}" 2>/dev/null) || continue
+    is_new "$commit" || continue
+    if [[ "$commit" == "$head" ]]; then
+      test_head=1
+    elif [[ "$remote_ref" == refs/tags/* ]]; then
+      tags+=("$remote_ref $commit")
+    else
+      other="${other:+$other, }${remote_ref#refs/heads/}"
+    fi
+  done
+  # An older tag is fine when the branch that contains it is pushed with it.
+  for tag in ${tags[@]+"${tags[@]}"}; do
+    if [[ $test_head -eq 1 ]] && git merge-base --is-ancestor "${tag#* }" "$head"; then continue; fi
+    tag="${tag% *}"
+    other="${other:+$other, }${tag#refs/tags/}"
+  done
+
+  if [[ -n "$other" ]]; then
+    echo "run-tests: can't test this push: $other isn't what is checked out." >&2
+    echo "" >&2
+    echo "The tests run on the files on disk. Check it out first, then push it:" >&2
+    echo "  git switch <branch> && git push origin <branch>" >&2
+    exit 1
+  fi
+  if [[ $test_head -eq 0 ]]; then
+    echo "run-tests: no new commits in this push; nothing to test."
+    exit 0
+  fi
+fi
 
 # A manifest without its runner must fail loudly, never pass silently: a
 # green push that ran no tests is the failure this hook exists to prevent.

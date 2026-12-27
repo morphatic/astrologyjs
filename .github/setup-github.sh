@@ -10,6 +10,11 @@
 #     for promotions to main), auto-delete head branches, allow auto-merge
 #     (Dependabot's green patch/minor PRs; see
 #     .github/workflows/dependabot-auto-merge.yml)
+#   - A squash commit takes its subject from the PR title and its body from the
+#     PR's commit messages. GitHub's default uses the commit's own subject for a
+#     one-commit PR, so a `feat!:` title could land as `feat:` and release as a
+#     minor version (#65). Commit messages, not the PR description, because
+#     that's where BREAKING CHANGE: and Test-Change: trailers are
 #   - Creates the standard label set from .github/labels.json
 #   - Supply chain (standards v1, morphatic/new-project-scaffold#9):
 #       - Actions must be pinned to full commit SHAs (sha_pinning_required),
@@ -221,6 +226,8 @@ run gh repo edit "$OWNER_REPO" \
   --enable-merge-commit=$MERGE_COMMITS \
   --enable-rebase-merge=false \
   --delete-branch-on-merge
+try "squash commits: PR title, then the commit messages" \
+  gh api --method PATCH "repos/$OWNER_REPO" -f squash_merge_commit_title=PR_TITLE -f squash_merge_commit_message=COMMIT_MESSAGES
 try "allow auto-merge (Dependabot's green patch/minor PRs)" \
   gh repo edit "$OWNER_REPO" --enable-auto-merge
 
