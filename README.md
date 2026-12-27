@@ -52,8 +52,9 @@ npm install astrologyjs
 **Upgrading from `2.x`?** The only breaking change in `3.0.0` is the minimum Node version. Your code
 does not need to change.
 
-**Still on Node 20?** Install `astrologyjs@2`. It has the same features as `3.0.0`, but it gets no
-further updates. Node 20 itself stopped getting security fixes in April 2026, so plan to move.
+**Still on Node 20?** Install `astrologyjs@2` and load it with `import`; `require('astrologyjs')`
+does not work in `2.x`. It otherwise has the same features as `3.0.0`, but it gets no further
+updates. Node 20 itself stopped getting security fixes in April 2026, so plan to move.
 
 ## Getting an API key
 

@@ -6,7 +6,8 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     }
   },
   "types": "./dist/index.d.ts",
@@ -86,6 +87,7 @@
     "format:check": "prettier --check .",
     "test:unit": "vitest run",
     "test:bdd": "cross-env NODE_OPTIONS=\"--import tsx\" cucumber-js",
+    "test:package": "pnpm build && node --import tsx test/package/consume.ts",
     "test": "pnpm test:unit && pnpm test:bdd",
     "test:watch": "vitest",
     "docs": "typedoc",

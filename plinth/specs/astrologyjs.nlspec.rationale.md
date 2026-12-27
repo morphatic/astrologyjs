@@ -16,7 +16,7 @@ Decisions recorded here were made during the NLSpec interview on 2026-08-09/10 u
 
 ### Why ESM-only instead of dual ESM + CJS?
 
-There is no CommonJS build. Two things make this cheap: every supported Node version (22.12+) has `require(esm)` natively, so CJS consumers can still `require()` an ESM-only package; and dropping the dual build eliminates the dual-package hazard, which matters disproportionately here because the domain model is class-based — two loaded copies of the package mean two distinct `Chart` and `Planet` identities, and `instanceof` starts lying.
+There is no CommonJS build. Two things make this cheap: every supported Node version (22.12+) has `require(esm)` natively, so CJS consumers can still `require()` an ESM-only package (the `exports` map needs a `default` condition for this: with only `import`, `require()` failed from 2.0.0 to 2.0.2); and dropping the dual build eliminates the dual-package hazard, which matters disproportionately here because the domain model is class-based — two loaded copies of the package mean two distinct `Chart` and `Planet` identities, and `instanceof` starts lying.
 
 It also matches `@morphemeris/mcp`, which is already `"type": "module"`, keeping one mental model across the two projects.
 

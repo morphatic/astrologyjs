@@ -238,9 +238,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Every Node line that still gets security fixes. 22 is the `engines`
-        # floor's line (22.12: require(esm)); this runs its latest release,
-        # because the dev tools need a newer 22 than the library does.
+        # Every Node line that still gets security fixes, at its latest
+        # release. The dev tools need a newer 22 than the library does, so the
+        # exact `engines` floor is tested by the last step below.
         node: [22, 24, 26]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -264,6 +264,15 @@ jobs:
       # homepage in a browser and never runs the script.
       - run: pnpm run docs
         if: matrix.node == '22'
+      # Load the packed package by name, with import and with require. On the
+      # 22 job this happens on the `engines` floor itself: keep the version
+      # below equal to it. The switch must stay after every other step.
+      - run: pnpm build
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.node == '22'
+        with:
+          node-version: 22.12.0
+      - run: node --import tsx test/package/consume.ts
 
   audit:
     # Dependency-advisory gate, delegated to the reusable workflow in

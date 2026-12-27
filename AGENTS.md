@@ -171,7 +171,9 @@ the approval ritual, the legacy publish — is in
 ### Testing
 
 - Test suite command: `pnpm test` (vitest unit suites, then the cucumber-js BDD scenarios).
-  `pnpm test:coverage` runs the unit suites with the coverage floor.
+  `pnpm test:coverage` runs the unit suites with the coverage floor. `pnpm test:package` builds and
+  packs the library, then loads it by name with `import` and `require`; CI also runs that check on
+  the exact `engines` floor. The pre-push hook runs both (`.github/test-command`).
 - Coverage floor: statements 97, branches 92, functions 98, lines 98 (`vitest.config.ts`), enforced
   in CI. Only ever raise them.
 - **Live-API tests are environment-gated** (`describe.runIf(MORPHEMERIS_API_KEY)`). They no-op
