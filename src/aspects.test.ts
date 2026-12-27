@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { ASPECTS, aspectsWithin, findAspect, separation } from './aspects.js';
@@ -27,8 +27,8 @@ describe('separation', () => {
     expect(separation(0, 200)).toBeCloseTo(160, 9);
   });
 
-  it('is symmetric and bounded for any pair of longitudes', () => {
-    fc.assert(
+  it('is symmetric and bounded for any pair of longitudes', async () => {
+    await fc.assert(
       fc.property(
         fc.double({ min: 0, max: 359.999, noNaN: true }),
         fc.double({ min: 0, max: 359.999, noNaN: true }),
@@ -95,8 +95,8 @@ describe('findAspect', () => {
     expect(aspect?.orb).toBeCloseTo(0.4, 9);
   });
 
-  it('never reports an orb wider than the type allows', () => {
-    fc.assert(
+  it('never reports an orb wider than the type allows', async () => {
+    await fc.assert(
       fc.property(
         fc.double({ min: 0, max: 359.999, noNaN: true }),
         fc.double({ min: 0, max: 359.999, noNaN: true }),

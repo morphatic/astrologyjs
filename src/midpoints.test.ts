@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { geoMidpoint, instantMidpoint, longitudeMidpoint } from './midpoints.js';
@@ -14,8 +14,8 @@ describe('longitudeMidpoint', () => {
     expect(longitudeMidpoint(10, 10).longitude).toBeCloseTo(10, 9);
   });
 
-  it('is commutative', () => {
-    fc.assert(
+  it('is commutative', async () => {
+    await fc.assert(
       fc.property(
         fc.double({ min: 0, max: 359.999, noNaN: true }),
         fc.double({ min: 0, max: 359.999, noNaN: true }),
@@ -25,8 +25,8 @@ describe('longitudeMidpoint', () => {
     );
   });
 
-  it('always lands within 90 degrees of both inputs', () => {
-    fc.assert(
+  it('always lands within 90 degrees of both inputs', async () => {
+    await fc.assert(
       fc.property(
         fc.double({ min: 0, max: 359.999, noNaN: true }),
         fc.double({ min: 0, max: 359.999, noNaN: true }),
@@ -86,8 +86,8 @@ describe('geoMidpoint', () => {
     expect(m.lng).toBeCloseTo(-79.19, 6);
   });
 
-  it('produces coordinates inside the valid range', () => {
-    fc.assert(
+  it('produces coordinates inside the valid range', async () => {
+    await fc.assert(
       fc.property(
         fc.double({ min: -89, max: 89, noNaN: true }),
         fc.double({ min: -179, max: 179, noNaN: true }),

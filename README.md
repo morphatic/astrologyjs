@@ -46,8 +46,15 @@ If you stored charts produced by 1.x, treat their orbs as unreliable and re-deri
 npm install astrologyjs
 ```
 
-**ESM only.** `2.x` ships no CommonJS build. Node 20.19+ or 22.12+ (both support `require(esm)`),
-or any modern browser — read the [browser note](#using-this-in-a-browser) first.
+**ESM only.** There is no CommonJS build. You need Node 22.12 or later (which supports
+`require(esm)`), or any modern browser — read the [browser note](#using-this-in-a-browser) first.
+
+**Upgrading from `2.x`?** The only breaking change in `3.0.0` is the minimum Node version. Your code
+does not need to change.
+
+**Still on Node 20?** Install `astrologyjs@2` and load it with `import`; `require('astrologyjs')`
+does not work in `2.x`. It otherwise has the same features as `3.0.0`, but it gets no further
+updates. Node 20 itself stopped getting security fixes in April 2026, so plan to move.
 
 ## Getting an API key
 

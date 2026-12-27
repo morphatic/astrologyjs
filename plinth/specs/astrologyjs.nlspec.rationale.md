@@ -16,13 +16,24 @@ Decisions recorded here were made during the NLSpec interview on 2026-08-09/10 u
 
 ### Why ESM-only instead of dual ESM + CJS?
 
-`2.x` ships no CommonJS build. Three things make this cheaper than it would have been two years ago: Node 18 reached end of life in April 2025; Node 20.19+ and 22.12+ support `require(esm)` natively, so CJS consumers on any supported Node can still `require()` an ESM-only package; and dropping the dual build eliminates the dual-package hazard, which matters disproportionately here because the domain model is class-based — two loaded copies of the package mean two distinct `Chart` and `Planet` identities, and `instanceof` starts lying.
+There is no CommonJS build. Two things make this cheap: every supported Node version (22.12+) has `require(esm)` natively, so CJS consumers can still `require()` an ESM-only package (the `exports` map needs a `default` condition for this: with only `import`, `require()` failed from 2.0.0 to 2.0.2); and dropping the dual build eliminates the dual-package hazard, which matters disproportionately here because the domain model is class-based — two loaded copies of the package mean two distinct `Chart` and `Planet` identities, and `instanceof` starts lying.
 
 It also matches `@morphemeris/mcp`, which is already `"type": "module"`, keeping one mental model across the two projects.
 
 A major version is the cheapest moment to make this switch, and 2.0.0 already forces every existing user to change code to add an API key — so nobody is upgraded into a breaking change they didn't already have to handle.
 
 **Revisit when:** a real user reports a concrete break. tsup adds a `cjs` output in one config line, and the `exports` map gains a `require` condition. Do not preemptively add it on speculation.
+
+### Why the Node floor is 22.12, and when to raise it
+
+The library supports the Node lines that still get security fixes, and drops a dead line in a major version. Node 20 reached end of life on 2026-04-30, so `3.0.0` raised the floor from 20.19 to 22.12.
+
+- **Why not keep Node 20.** The toolchain had already left it: vitest 5 and tsup 9 declare Node 22 or later, and fast-check 5 fails to load on Node 20 (`Iterator is not defined`). Testing a dead line would have meant freezing test tools.
+- **Why 22.12 and not 22.0.** 22.12 is the first 22.x with `require(esm)` on by default, which the ESM-only decision above depends on. vitest 5 and fast-check 5 need it too.
+- **Why no runtime warning.** `engines` already makes npm warn at install time. A library that logs puts its messages in other people's output, and this one also runs in browsers.
+- **Why no 2.x maintenance branch.** `^2.0.2` never resolves to `3.x`, so existing users are not moved. `2.x` stays on npm with the same features, and the project has no bandwidth to maintain two lines.
+
+**Revisit when:** Node 22 reaches end of life on 2027-04-30.
 
 ### Why TypeScript is pinned to 6.x, and exactly when to unpin
 
@@ -318,7 +329,7 @@ Revival-plan §4.2 proposed filing a Morphemeris issue for a strict browser-key 
 
 - **Link:** `~/dev/morphemeris/mcp/`
 - **What this is:** the MCP server for the Morphemeris API — the closest sibling project and the toolchain precedent.
-- **What we adopt:** `"type": "module"`; tsup for bundling; vitest for tests; `files`-scoped publishing; `engines.node >= 20`; `typecheck` as `tsc --noEmit`.
+- **What we adopt:** `"type": "module"`; tsup for bundling; vitest for tests; `files`-scoped publishing; an `engines.node` floor; `typecheck` as `tsc --noEmit`.
 - **What we reject:** nothing yet. The build shape should match closely enough that a change to one is obviously portable to the other.
 - **Worth studying:** `package.json` and `tsup.config.ts` first; they answer most build questions without discussion.
 

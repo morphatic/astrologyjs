@@ -28,7 +28,7 @@
 
 ## Rationale (Tier 2)
 
-- **Packaging and structure** — why ESM-only; why keep the 1.x domain model; why one async factory and no public data constructor.
+- **Packaging and structure** — why ESM-only; why the Node floor is 22.12 and when to raise it; why keep the 1.x domain model; why one async factory and no public data constructor.
 - **Correctness fixes** — why `orb` is distance from exactness; why closest-match aspect selection; why "no aspect" is a value; why derived bodies don't aspect their source.
 - **Time** — why the library converts local time rather than demanding UTC; why ambiguity throws; the measured dependency comparison behind `tz-lookup` + hand-rolled `Intl`; why unknown-time defaults to `omit`.
 - **Astrological doctrine** — why the caller picks the house system even where Placidus is undefined; why true node by default; why the five missing bodies are dropped.
