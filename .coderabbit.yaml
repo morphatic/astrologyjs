@@ -4,10 +4,11 @@
 # AGENTS.md § Code review). Automatic review is off; a review runs when the PR
 # gets the `review:external` label, or when someone comments
 # `@coderabbitai review` on a line of its own. Request it once per PR, after
-# the level 1 (/code-review high) fixes are in.
+# the level 1 fixes are in: later pushes are not reviewed again.
 reviews:
   auto_review:
     enabled: false
+    auto_incremental_review: false
     labels:
       - "review:external"
     ignore_usernames:
