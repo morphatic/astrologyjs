@@ -1,6 +1,6 @@
 # AGENTS.md — Morgan's ecosystem working contract
 
-<!-- standards: v3.0.2 — synced from morphatic/new-project-scaffold templates/AGENTS.md. Everything above the project-section marker at the end is shared: don't edit it here; change the template and sync, or record a project-specific exception in plinth/deviations.md. Below the marker is this project's own. -->
+<!-- standards: v3.1.0 — synced from morphatic/new-project-scaffold templates/AGENTS.md. Everything above the project-section marker at the end is shared: don't edit it here; change the template and sync, or record a project-specific exception in plinth/deviations.md. Below the marker is this project's own. -->
 
 This file is what every agent (Claude Code, Codex, any other) loads in every session in Morgan's repos. It has two parts. The shared contract, everything above the project-section marker at the end, is identical in every repo. Below the marker, **This project** holds what is specific to this repo: what it is, its branching model, its test command and coverage floor, decisions already made. `CLAUDE.md` contains only `@AGENTS.md`, so Claude Code and every other agent see the same facts. Any deliberate exception to the shared contract lives in `plinth/deviations.md`; where it and this file disagree, the deviation wins for this repo.
 
@@ -12,6 +12,7 @@ Source of truth: [morphatic/new-project-scaffold#9](https://github.com/morphatic
 
 - **Morgan's attention is the bottleneck.** Uniform rules across repos mean nothing per-project to remember. Don't invent per-repo conventions; propose a deviation instead.
 - **Settled rules stay settled.** Before proposing to change a shared rule, search [new-project-scaffold's issues](https://github.com/morphatic/new-project-scaffold/issues?q=is%3Aissue), closed ones included. If it was already decided, follow the decision. Raise it again only with new evidence, meaning something that went wrong and that the decision didn't consider: link the old decision and say what is new.
+- **The standards are frozen between quarterly reviews** (next: 2027-03). File a gap you find in the shared files as an issue in new-project-scaffold, labelled `quarterly-review`, and carry on; don't fix it there or in the synced copy. Only a security problem, blocked work or wasted money is fixed and synced sooner.
 - **Pragmatism and efficiency.** CI minutes and waiting cost money. Tools are kept only while they are the most efficient option.
 - **Tests are the specification.** Strict TDD/BDD, with meaningful tests (see Testing).
 - **A green signal is not evidence the thing happened.** After a merge, release or publish, check that the tag, the package version and the closed issues actually exist.
@@ -105,8 +106,8 @@ Each new test's PR states **"protects X; would fail if Y"**.
 ## Code review
 
 - **Level 0 (no review):** Dependabot, release-please, docs- or plinth-only, test-only and revert PRs.
-- **Level 1 (every other PR):** `/code-review high` in a **fresh** thread (not the one that wrote the code); fix the important findings. Add `/security-review` for auth, network or secrets code, and run the free CodeRabbit CLI before pushing where practical.
-- **Level 2 (external):** CodeRabbit and/or Greptile, when the PR touches auth, billing or credits, secrets, CI or publishing workflows, or parsing at a network boundary; changes a contract others rely on (public API, schema, a `!` change); changes core calculation logic in swephrs or astrologica; changes more than ~400 non-test lines or 20 files (excluding lockfiles and generated files); or Morgan asks. Automatic review is off in both services; request it once per PR, after the level 1 fixes, with the `review:external` label or `@coderabbitai review` / `@greptileai`. Bots are excluded.
+- **Level 1 (every other PR):** the authoring agent runs it, without asking Morgan to start it, in a context that didn't write the code: a `reviewer` subagent, or `/code-review high` in a fresh thread where subagents aren't available. Fix the important findings. Add `/security-review` for auth, network or secrets code, and run the free CodeRabbit CLI before pushing where practical.
+- **Level 2 (external):** CodeRabbit and/or Greptile, when the PR touches auth, billing or credits, secrets, CI or publishing workflows, or parsing at a network boundary; changes a contract others rely on (public API, schema, a `!` change); changes core calculation logic in swephrs or astrologica; changes more than ~400 non-test lines or 20 files (excluding lockfiles and generated files); or Morgan asks. Automatic review is off in both services; request it once per PR, after the level 1 fixes, by adding the `review:external` label (starts CodeRabbit) and commenting `@greptileai` (starts Greptile, which reads the label only as a filter). Bots are excluded.
 - **External-review trial** (wave 6 of #9, after the maintenance backlog is cleared): while it runs, **every level 1+ PR gets both services**, and the PR records each reviewer's valid-new findings and false alarms in the PR template's findings log.
 - **The authoring agent states the review level and the rubric decision in the PR.**
 

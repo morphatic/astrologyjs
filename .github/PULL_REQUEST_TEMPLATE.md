@@ -35,7 +35,7 @@
 
 ## Review
 
-**Level:** <!-- 0 (Dependabot / release-please / docs / test-only / revert) · 1 (/code-review high in a fresh thread) · 2 (external) --> — **why:** <!-- the rubric line from AGENTS.md § Code review that applies -->
+**Level:** <!-- 0 (Dependabot / release-please / docs / test-only / revert) · 1 (reviewer subagent or fresh thread) · 2 (external) --> — **why:** <!-- the rubric line from AGENTS.md § Code review that applies -->
 
 **Findings log** (external-review trial — one row per finding):
 

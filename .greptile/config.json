@@ -1,5 +1,6 @@
 {
   "autoReview": [],
+  "effort": "base",
   "labels": [
     "review:external"
   ],
