@@ -67,7 +67,7 @@ jobs:
 
       # taiki-e/install-action ships precompiled binaries so cargo-audit
       # doesn't need a 3-min `cargo install` build on every run.
-      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         if: hashFiles('Cargo.lock') != ''
         with:
           tool: cargo-audit
